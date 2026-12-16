@@ -12,7 +12,7 @@ from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
 
 ROOT = Path(__file__).resolve().parent.parent
-TEXTS = ['index.html', 'js/brand.js', 'js/copy.js', 'js/nights.js', 'js/sources.js', 'js/survey.js', 'js/suggest.js', 'js/alley.js']
+TEXTS = ['index.html', 'js/brand.js', 'js/copy.js', 'js/nights.js', 'js/sources.js', 'js/survey.js', 'js/suggest.js', 'js/alley.js', 'js/ui.js', 'js/main.js', 'js/report.js', 'js/charts.js']
 FAMILY = 'Alley Sans'
 
 

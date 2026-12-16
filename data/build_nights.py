@@ -7,9 +7,9 @@
 # 계산 규칙
 #  - 인구: PPLTN_TIME마다 값 하나. 범위(최소~최대)의 가운데 값을 쓴다. 대체값(REPLACE_YN=Y)은 뺀다.
 #  - 결제: CMRCL_TIME(10분 구간)마다 값 하나. 음식·음료 업종의 신한카드 내국인 결제 건수만 더한다.
-#  - 공개된 업종별 값은 모두 4건 이상이다. 구간에 없는 업종은 0~3건으로 보고, 3건을 넣은 최댓값도 함께 낸다.
-#  - 저녁 = 17~21시(4시간), 밤 = 21~24시(3시간). 비율은 한 시간 평균끼리 견준다.
-#  - 인구 80개 이상(5분 간격이면 84개), 저녁 결제 24구간이 모두 있는 날만 싣는다.
+#  - 시각 자체가 없으면 평균에서 뺀다. 기록이 있는 시각의 비공개 업종에만 3건씩 더한 예도 계산한다.
+#  - 17~21시와 21~24시에 각각 남아 있는 10분당 평균을 시간당으로 환산한다. 3건은 상한이 아니다.
+#  - 인구 80칸 이상, 저녁 결제 24칸 전부, 밤 결제 1칸 이상, 저녁 인구·결제 양수인 날짜.
 import datetime as dt
 import glob
 import gzip
@@ -80,16 +80,20 @@ def main(root, out):
             t = start + dt.timedelta(minutes=10 * i)
             shown = pay.get(t)
             windows.append([10 * i, None if shown is None else sum(shown.values()),
-                            len(food) - len(shown or {})])
-        if len(people) < 80 or any(w[1] is None for w in windows[:24]):
+                             0 if shown is None else len(food) - len(shown)])
+        observed = [w for w in windows[24:] if w[1] is not None]
+        if len(people) < 80 or any(w[1] is None for w in windows[:24]) or not observed:
             if people:
                 skipped.append(str(day))
             continue
         mid = lambda part: sum((lo + hi) / 2 for _, lo, hi in part) / len(part)
         pop_eve, pop_night = mid([p for p in people if p[0] < 240]), mid([p for p in people if p[0] >= 240])
         eve = sum(w[1] for w in windows[:24]) / 4
-        night = sum(w[1] or 0 for w in windows[24:]) / 3
-        night_max = sum((w[1] or 0) + HIDDEN_MAX * w[2] for w in windows[24:]) / 3
+        if not eve or not pop_eve:
+            skipped.append(str(day))
+            continue
+        night = sum(w[1] for w in observed) * 6 / len(observed)
+        night_max = sum(w[1] + HIDDEN_MAX * w[2] for w in observed) * 6 / len(observed)
         evening_sky = [v for t, v in sky.items() if start <= t < end]
         levels = [v[2] for t, v in pop.items() if start <= t < end and v[2] in LEVELS]
         nights.append({
@@ -104,7 +108,7 @@ def main(root, out):
         })
 
     if not nights:
-        sys.exit("온전한 저녁이 없다")
+        sys.exit("조건에 맞는 저녁이 없다")
     span = lambda key: [min(n[key] for n in nights), max(n[key] for n in nights)]
     result = {
         "place": "성수카페거리", "code": CODE,
@@ -125,7 +129,7 @@ def main(root, out):
     for n in nights:
         print(n["date"], n["dow"], "비" if n["rain"] else "-", n["temp"], n["crowd"],
               f"인구 {n['popEve']}→{n['popNight']} ({n['popRatio']}%)",
-              f"결제/시간 {n['payEve']}→{n['payNight']} ({n['payRatio']}%, 최대 {n['payRatioMax']}%)")
+              f"결제/시간 {n['payEve']}→{n['payNight']} ({n['payRatio']}%, 3건씩 가정 {n['payRatioMax']}%)")
     print("뺀 날(기록이 모자람)", skipped, "| 범위", result["range"])
 
 

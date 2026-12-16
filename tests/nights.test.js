@@ -21,8 +21,9 @@ function recompute(n, hiddenMax) {
   const popEve = mid(n.pop.filter((p) => p[0] < 240));
   const popNight = mid(n.pop.filter((p) => p[0] >= 240));
   const eve = n.pay.slice(0, 24).reduce((s, w) => s + w[1], 0) / 4;
-  const night = n.pay.slice(24).reduce((s, w) => s + (w[1] || 0), 0) / 3;
-  const nightMax = n.pay.slice(24).reduce((s, w) => s + (w[1] || 0) + hiddenMax * w[2], 0) / 3;
+  const observed = n.pay.slice(24).filter(([,v]) => v !== null);
+  const night = observed.reduce((s, w) => s + w[1], 0) * 6 / observed.length;
+  const nightMax = observed.reduce((s, w) => s + w[1] + hiddenMax * w[2], 0) * 6 / observed.length;
   return {
     popEve, popNight, eve, night, nightMax,
     out: {
@@ -66,7 +67,7 @@ test('밤이 하나 이상 있고 모양이 맞다', () => {
       assert.equal(m, i * 10, n.date + ' 결제 시각');
       assert.ok(v === null || (Number.isInteger(v) && v >= 0), n.date + ' 결제 값 ' + m);
       assert.ok(Number.isInteger(hidden) && hidden >= 0 && hidden <= N.food.length, n.date + ' 가려진 업종 ' + m);
-      if (v === null) assert.equal(hidden, N.food.length, n.date + ' 빈 구간은 모든 업종이 가려짐 ' + m);
+      if (v === null) assert.equal(hidden, 0, n.date + ' 미기록 시각에는 비공개 업종 수를 추정하지 않음 ' + m);
       if (i < 24) assert.notEqual(v, null, n.date + ' 저녁 결제가 비어 있음 ' + m);
     });
   }
@@ -86,7 +87,7 @@ test('range는 모든 밤의 최솟값과 최댓값이다', () => {
   }
 });
 
-test("제목 '밤에는 사람보다 결제가 더 크게 줄어요'가 모든 밤에 맞다, 가려진 값을 최대로 넣어도", () => {
+test("제목 '밤에는 사람보다 결제가 더 크게 줄어요'가 모든 밤에 맞다, 기록된 칸에서 비공개 업종당 3건을 가정해도", () => {
   for (const n of N.nights) {
     const r = recompute(n, N.hiddenMax);
     assert.ok(r.night / r.eve < r.popNight / r.popEve, n.date + ' 결제 비율 < 인구 비율');
@@ -115,14 +116,16 @@ test('표의 숫자는 그래프와 비율에 쓴 숫자와 같다', () => {
     const eveSum = t.rows.slice(0, 4).reduce((s, x) => s + x.sum, 0);
     const nightSum = t.rows.slice(4).reduce((s, x) => s + x.sum, 0);
     assert.equal(eveSum / 4, r.eve, n.date + ' 저녁 시간당');
-    assert.equal(nightSum / 3, r.night, n.date + ' 밤 시간당');
+    const seen = n.pay.slice(24).filter((w) => w[1] !== null).length;
+    assert.equal(nightSum * 6 / seen, r.night, n.date + ' 밤 기록 기준 시간당');
+    assert.equal(t.rows.reduce((s, row) => s + row.missing, 0), 18 - seen);
     assert.equal(t.eve, n.payEve);
     assert.equal(t.night, n.payNight);
-    // 화면의 문장(공개 안 된 값마다 최대 3건)을 표에 있는 수만으로 다시 계산할 수 있어야 한다
+    // 화면의 문장(빈 시각을 빼고 비공개 업종당 3건 가정)을 표에 있는 수만으로 다시 계산할 수 있어야 한다
     const hiddenCount = n.pay.reduce((s, w) => s + w[2], 0);
     assert.equal(t.rows.reduce((s, x) => s + x.hidden, 0), hiddenCount, n.date + ' 공개 안 된 값의 수');
     const nightHidden = t.rows.slice(4).reduce((s, x) => s + x.hidden, 0);
-    assert.equal(Math.round(100 * (nightSum + N.hiddenMax * nightHidden) / 3 / (eveSum / 4)), n.payRatioMax, n.date + ' 최대 비율');
+    assert.equal(Math.round(100 * (nightSum + N.hiddenMax * nightHidden) * 6 / seen / (eveSum / 4)), n.payRatioMax, n.date + ' 최대 비율');
     const p = report.data.popRows(n);
     assert.equal(p.rows.length, 14);
     p.rows.forEach((row, i) => assert.equal(row.min, i * 30));
@@ -188,4 +191,18 @@ test('눈금은 두세 칸이고 값을 모두 담는다', () => {
   }
   assert.deepEqual(charts.niceScale(38000), { max: 40000, step: 20000 });
   assert.deepEqual(charts.niceScale(82), { max: 100, step: 50 });
+});
+
+test('12월 저장본에서 전체 시각 누락과 업종 비공개를 나눠 비교한다', () => {
+  const ref = N.nights.find(n => n.date === '2026-12-15');
+  if (!ref) return;
+  assert.equal(ref.payRatio, 28);
+  assert.equal(ref.payRatioMax, 37);
+  assert.deepEqual(report.data.extension(ref), { pop: '50.0', pay: '13.4', observed: 9 });
+  assert.doesNotMatch(copy.report.hidden(37,ref), /최대/);
+  assert.match(copy.report.collected(N), /22:54/);
+});
+test('미기록 구간이 있는 연장 시간에는 관측 칸 수를 함께 계산한다', () => {
+  const ref = N.nights.find(n => n.date === '2026-12-06');
+  if (ref) assert.equal(report.data.extension(ref).observed, 7);
 });

@@ -69,7 +69,7 @@ test('물어본 답: 물어본 가게가 없으면 나오지 않고, 있으면 �
   else assert.ok(d.when && A.survey.lines().length >= 1);
   const sample = A.survey.lines({ asked: 10, yes: 4, conditional: 5, no: 1, pledgesMedian: 8, when: '12월 17일' });
   assert.deepEqual(sample, [
-    '12월 17일에 10곳에 물었어요. 시범을 하면 참여하고 싶다 4곳, 조건이 맞으면 5곳, 아니다 1곳이었어요.',
+    '12월 17일 연장영업 응답 10곳 중 희망 4곳, 조건부 5곳, 거절 1곳이에요.',
     '약속이 몇 건이면 늦게 열지 물으니 가운데 값은 8건이었어요.'
   ]);
   assert.equal(A.survey.lines({ asked: 3, yes: 1, conditional: 1, no: 1, pledgesMedian: null, when: '12월 17일' }).length, 1);
@@ -77,4 +77,18 @@ test('물어본 답: 물어본 가게가 없으면 나오지 않고, 있으면 �
 
 test('방에 들어온 휴대폰: 끊김, 닫힘, 닿지 않은 약속의 말이 있다', () => {
   for (const k of ['lost', 'gone', 'goneBody', 'missed', 'connecting', 'early', 'waiting', 'alone']) assert.ok(A.copy.room[k] && A.copy.room[k].length > 3, k);
+});
+
+test('약속 수가 차도 이웃 충족은 별도이고 실거래를 보장하지 않는다', () => {
+  assert.match(A.copy.shop.title(10,10), /이웃/);
+  assert.match(A.copy.report.crowd('붐빔'), /계획/);
+  assert.match(A.copy.report.plan[1], /골목마다/);
+});
+test('QR 비치와 연장영업 응답을 따로 세고 잘못된 합계는 숨긴다', () => {
+  const base = {asked: 3, yes: 1, conditional: 1, no: 1, when: '12월 17일'};
+  const full = {...base, qr: {asked:2, yes:1, no:1, conditional:0}};
+  assert.match(A.survey.lines(full).join(' '), /QR 비치 응답 2곳/);
+  assert.deepEqual(A.survey.lines({...base, yes:2}), []);
+  assert.deepEqual(A.survey.lines({...base, when:''}), []);
+  assert.match(A.survey.lines({...full, asked:0, yes:0, no:0, conditional:0}).join(' '), /QR 비치/);
 });

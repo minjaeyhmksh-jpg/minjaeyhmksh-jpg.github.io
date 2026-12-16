@@ -81,17 +81,24 @@
   function syncMine(state) {
     const mine = mineShop(state);
     const s = suggest().calc(state.my);
-    const patch = { trade: state.my.trade };
-    if (s.ready) {
+    const patch = { trade: state.my.trade, crowd: 0 };
+    if (s.ready && !s.over) {
       patch.crowd = Math.max(0, s.pledges - 1);
       if (!state.my.mTouched) patch.m = s.pledges;
     }
     return withShop(state, mine.id, patch);
   }
 
+  // 입력이 덜 됐거나 손익 기준이 한도 밖이면 시간표, 역할 전환, 뒤로 가기에도 같은 규칙을 적용한다.
+  function canAdvance(state) {
+    const r = suggest().calc(state.my);
+    return r.ready && !r.over;
+  }
+
   // 소개에서 바로 보고서로 가면 판정하지 않는다. 가상의 밤 없이 실제 기록만 본다
   function setPhase(state, phase) {
     if (!valid(state) || !isOn(phase, PHASES) || phase === state.phase) return state;
+    if (state.phase === 'condition' && !canAdvance(state)) return phase === 'intro' ? create() : state;
     const judged = phase === 'result' || phase === 'report';
     const next = Object.assign({}, state, { phase, result: null, payments: judged ? state.payments : null });
     if (judged && !(phase === 'report' && state.phase === 'intro')) next.result = judge(next);
@@ -116,6 +123,7 @@
 
   function setRole(state, role) {
     if (!valid(state) || !isOn(role, ROLES) || role === state.role) return state;
+    if (state.phase === 'condition' && role === 'guest' && !canAdvance(state)) return state;
     const next = Object.assign({}, state, { role });
     // 손님은 17시부터 오므로 손님이 되면 약속 단계로 간다
     if (role === 'guest' && isOn(state.phase, ['intro', 'condition'])) return setPhase(next, 'pledge');
@@ -151,11 +159,16 @@
 
   const sameMy = (a, b) => Object.keys(a).every((k) => a[k] === b[k]);
 
+  // 같은 화면을 다시 보는 것과 16시 설정을 바꿔 다른 가게·조건으로 체험하는 것을 구분한다.
+  function newTerms(state) {
+    return Object.assign({}, state, { pledges: {}, result: null, payments: null });
+  }
+
   function setMy(state, patch) {
     if (!valid(state) || !isObj(patch) || !isOn(state.phase, ['intro', 'condition'])) return state;
     const my = readMy(state.my, patch);
     if (sameMy(my, state.my)) return state;
-    return syncMine(Object.assign({}, state, { my }));
+    return syncMine(Object.assign(newTerms(state), { my }));
   }
 
   function setCondition(state, cond) {
@@ -168,7 +181,7 @@
     if (allowed(cond.k, K_MIN, K_MAX, mine.k)) patch.k = cond.k;
     if (allowed(cond.m, M_MIN, M_MAX, mine.m)) patch.m = cond.m;
     if (!Object.keys(patch).length) return state;
-    const next = withShop(state, mine.id, patch);
+    const next = withShop(free ? newTerms(state) : state, mine.id, patch);
     if (patch.m === undefined) return next;
     return Object.assign(next, { my: Object.assign({}, state.my, { mTouched: true }) });
   }
@@ -177,8 +190,9 @@
     if (!valid(state) || state.phase !== 'condition') return state;
     const s = suggest().calc(state.my);
     const mine = mineShop(state);
-    if (!state.my.mTouched && (!s.ready || mine.m === s.pledges)) return state;
-    return syncMine(Object.assign({}, state, { my: Object.assign({}, state.my, { mTouched: false }) }));
+    if (!s.ready || s.over || (!state.my.mTouched && mine.m === s.pledges)) return state;
+    const next = mine.m === s.pledges ? state : newTerms(state);
+    return syncMine(Object.assign({}, next, { my: Object.assign({}, state.my, { mTouched: false }) }));
   }
 
   // ---------- 17시 약속 ----------
@@ -400,7 +414,7 @@
   const judgementOf = (state) => state.result || judge(state);
   const labelsOf = (state, ids) => ids.map((id) => label(shopOf(state, id)));
 
-  // 가게가 받는 20시 50분 알림을 만든다
+  // 가게가 받는 20시 30분 판정 알림을 만든다
   function shopNotice(state, j) {
     const N = copy().notice;
     const mine = mineShop(state);
@@ -598,7 +612,7 @@
 
   A.alley = {
     MIN_OPEN, K_MIN, K_MAX, M_MIN, M_MAX, CROWD_MAX, PHASES, ROLES, WANTS, SPOTS, DEMO,
-    create, label, shopOf, setPhase, revisit, setRole, setSpot, setWant, setMy, setCondition, useSuggestion,
+    create, label, shopOf, setPhase, revisit, setRole, setSpot, setWant, setMy, setCondition, useSuggestion, canAdvance,
     pledge, cancel, addCrowd, count, counts, crowdAt, judge, closest, helps, neighborsShort, recommend,
     shortReason, longReason, notice, night, setPayments, pack, unpack, restore, adopt, forGuest, isVisitor, tag
   };

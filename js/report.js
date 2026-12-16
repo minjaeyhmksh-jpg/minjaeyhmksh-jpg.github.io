@@ -11,7 +11,7 @@
     return Math.abs(x - Math.trunc(x)) === 0.5 && r % 2 !== 0 ? r - 1 : r;
   }
 
-  // 음식·음료 업종이 하나도 공개되지 않은 10분이면 참이다
+  // 그래프의 빈 점. 시각 자체가 없는 경우는 표와 읽기용 문구에서 따로 분리한다.
   function unpublished(w, foods) {
     return w[1] === null || (w[1] === 0 && w[2] >= foods);
   }
@@ -22,12 +22,12 @@
   function means(n) {
     const mid = (part) => sum(part, (p) => (p[1] + p[2]) / 2) / part.length;
     const eve = n.pay.filter((w) => w[0] < 240);
-    const late = n.pay.filter((w) => w[0] >= 240);
+    const late = n.pay.filter((w) => w[0] >= 240 && w[1] !== null);
     return {
       popEve: mid(n.pop.filter((p) => p[0] < 240)),
       popNight: mid(n.pop.filter((p) => p[0] >= 240)),
       payEve10: sum(eve, (w) => w[1] || 0) / eve.length,
-      payNight10: sum(late, (w) => w[1] || 0) / late.length
+      payNight10: late.length ? sum(late, (w) => w[1]) / late.length : 0
     };
   }
 
@@ -42,20 +42,34 @@
     return { rows, eve: round(m.popEve), night: round(m.popNight) };
   }
 
-  // 한 시간마다 결제: 공개된 건수의 합과 공개 안 된 값(업종 하나의 10분)의 수
-  // 밤의 합에 그 수의 3배(한 값의 최대)를 더하면 화면에 쓴 최대 비율이 나온다
+  // 저녁 대비 연장영업 예정 시간(22:00~23:30 미만)의 관측 평균.
+  function extension(n) {
+    const base = means(n);
+    const people = n.pop.filter(([t]) => t >= 300 && t < 390);
+    const pay = n.pay.filter(([t,v]) => t >= 300 && t < 390 && v !== null);
+    const ratio = (total, count, ref) => count && ref ? (100 * total / count / ref).toFixed(1) : '—';
+    return {
+      pop: ratio(sum(people, p => (p[1] + p[2]) / 2), people.length, base.popEve),
+      pay: ratio(sum(pay, p => p[1]), pay.length, base.payEve10),
+      observed: pay.length
+    };
+  }
+
+  // 표 본문은 공개 합계, 요약 행은 관측된 10분당 평균을 시간당으로 환산한다.
+  // missing은 통째로 빠진 시각, hidden은 남은 시각의 비공개 업종 수다.
   function payRows(n) {
     const rows = [];
     for (let t = 0; t < 420; t += 60) {
       const ws = n.pay.filter((w) => w[0] >= t && w[0] < t + 60);
-      rows.push({ min: t, sum: sum(ws, (w) => w[1] || 0), hidden: sum(ws, (w) => w[2]) });
+      const seen = ws.filter((w) => w[1] !== null);
+      rows.push({ min: t, sum: sum(seen, (w) => w[1]), hidden: sum(seen, (w) => w[2]), missing: ws.length - seen.length });
     }
-    const eve = rows.filter((r) => r.min < 240);
-    const late = rows.filter((r) => r.min >= 240);
-    return { rows, eve: round(sum(eve, (r) => r.sum) / eve.length), night: round(sum(late, (r) => r.sum) / late.length) };
+    const avg = means(n);
+
+    return { rows, eve: round(avg.payEve10 * 6), night: round(avg.payNight10 * 6) };
   }
 
-  const data = { round, unpublished, means, popRows, payRows, indexTop, keep, dataName };
+  const data = { round, unpublished, means, extension, popRows, payRows, indexTop, keep, dataName };
 
   // ---------- 화면 도구 ----------
   const C = () => A.copy;
@@ -84,7 +98,7 @@
 
   // 화면에 넣을 때만 줄바꿈을 고친다(A.copy는 그대로 둔다).
   // 제목과 문장: 'N시 N분', '저녁(17~21시)', '53%였고'는 한 덩어리로 둔다
-  const WJ = '⁠';
+  const WJ = '\u2060';
   function keep(str) {
     return String(str)
       .replace(/(\d+시) (\d+분)/g, '$1 $2')
@@ -94,7 +108,7 @@
   }
   // 자료 이름: 붙임표에서는 끊지 않고, 넘치면 괄호 앞에서 끊는다
   function dataName(str) {
-    return String(str).replace(/-/g, '-' + WJ).replace(/([^\s(])\(/g, '$1​(');
+    return String(str).replace(/-/g, '-' + WJ).replace(/([^\s(])\(/g, '$1\u200b(');
   }
   const owns = (s) => s.opts.owner !== false;
 
@@ -156,8 +170,9 @@
     [[r.rate(m.count), r.rateValue(m.rate)], [r.sales, C().won(m.sales)], [goods ? r.afterCostGoods : r.afterCost, C().won(m.afterCost)], [r.wage, C().won(m.wage)]]
       .forEach(([k, v]) => add(calc, add(h('div', 'rp-calc-row'), h('dt', null, k), h('dd', null, v))));
     const sum = add(h('div', 'rp-money-out'), calc,
-      h('p', 'rp-result', m.profit >= 0 ? r.plus(C().won(m.profit)) : r.minus(C().won(-m.profit))),
+      h('p', 'rp-result ' + (m.profit < 0 ? 'is-loss' : 'is-gain'), m.profit >= 0 ? r.plus(C().won(m.profit)) : r.minus(C().won(-m.profit))),
       h('p', 'rp-muted', r.profitNote));
+    sum.querySelector('.rp-result').setAttribute('role', 'status');
     return add(box, given, sum);
   }
 
@@ -236,7 +251,7 @@
         kind: 'bars', label: label(r.payTitle), gutter, yMax: pay.max, step: pay.step,
         items: n.pay.map((w) => ({ m: w[0], v: w[1], gap: unpublished(w, foods) })),
         means: { eve: mn.payEve10, late: mn.payNight10 }, text: text(r.payUnit),
-        read: (it) => x.clock(it.m) + ' ' + (it.gap ? r.hiddenMark : num(it.v) + r.payUnit)
+        read: (it) => x.clock(it.m) + ' ' + (it.v === null ? '기록 없음' : it.gap ? '업종별 비공개' : num(it.v) + r.payUnit)
       }
     };
   }
@@ -293,7 +308,8 @@
     headline.id = hid;
     s.body = h('p', 'rp-lead');
     s.range = h('p', 'rp-line');
-    add(top, add(words, headline, s.body, s.range));
+    s.extend = h('p', 'rp-extend');
+    add(top, add(words, headline, s.body, s.range, s.extend));
 
     const fig = h('figure', 'rp-index');
     add(fig, h('figcaption', 'rp-index-title', keep(r.indexTitle)));
@@ -303,7 +319,7 @@
     s.ix = add(h('div', 'rp-ix'), s.ixPop.row, s.ixPay.row, indexScale(s.ixTop));
     s.ix.style.setProperty('--base', (100 / s.ixTop) * 100 + '%');
     add(fig, s.ix);
-    // 막대의 표시선(가려진 값을 최대로 넣은 값)을 바로 아래에서 풀어 쓴다
+    // 가려진 업종마다 3건을 넣은 가정으로, 실제 상한은 아니다.
     s.hidden = h('p', 'rp-note');
     add(fig, s.hidden);
     const src = A.sources && A.sources.open && A.sources.open[0];
@@ -380,10 +396,10 @@
     const r = R(), x = X(), num = C().num;
     const t = payRows(n);
     // 표는 한 시간씩 묶어 더한다. 그래서 제목도 그래프(10분마다)와 다르다
-    return table(r.payTableTitle, r.nightLabel(n) + (n.rain ? ' · ' + r.rain : ''), [r.tableTime, r.tablePay, x.tableHidden], [
+    return table(r.payTableTitle, r.nightLabel(n) + (n.rain ? ' · ' + r.rain : ''), [r.tableTime, r.tablePay, '기록 칸', x.tableHidden], [
       { part: 'eve', title: r.evening, rows: t.rows.filter((q) => q.min < 240), mean: t.eve },
       { part: 'late', title: r.night, rows: t.rows.filter((q) => q.min >= 240), mean: t.night }
-    ], (q) => [x.clock(q.min), num(q.sum), String(q.hidden)], (v) => [r.average, num(v), '']);
+    ], (q) => [x.clock(q.min), q.missing === 6 ? '—' : num(q.sum), (6 - q.missing) + '/6', String(q.hidden)], (v) => [r.average, num(v), '', '']);
   }
 
   // 표 제목은 그래프 제목과 고른 밤이다. 표를 볼 때는 그래프 제목을 숨긴다
@@ -427,6 +443,10 @@
     const every = all.every((q) => q.payRatio < q.popRatio && q.payRatioMax < q.popRatio);
     s.range.textContent = every ? keep(r.realRange(all.length, A.nights.range)) : '';
     s.range.hidden = !every;
+    const ext = extension(n);
+    s.extend.textContent = '연장 시간대 22:00~23:30 · 저녁 대비' + '\n' +
+      '인구 ' + ext.pop + '%  /  공개 결제 ' + ext.pay + '%' + '\n' +
+      '기록 시각 기준 · 결제 9칸 중 ' + ext.observed + '칸 관측';
 
     // 저녁을 100으로 본 막대. 막대 폭은 끝값(보통 100)에 대한 비율이다
     const at = (v) => (Math.max(0, Math.min(s.ixTop, v)) / s.ixTop) * 100;
@@ -439,7 +459,7 @@
     s.ixPay.note.textContent = r.indexMax(n.payRatioMax);
     s.ixPay.note.classList.toggle('rp-ix-note-end', at(n.payRatioMax) > 55);
     s.ixPay.note.style.setProperty('--at', at(n.payRatioMax) + '%');
-    s.hidden.textContent = keep(r.hidden(n.payRatioMax));
+    s.hidden.textContent = keep(r.hidden(n.payRatioMax, n, all));
 
     [...s.chips.children].forEach((b, i) => b.setAttribute('aria-pressed', i === s.night ? 'true' : 'false'));
 

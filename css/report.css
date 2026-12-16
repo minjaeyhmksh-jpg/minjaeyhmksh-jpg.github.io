@@ -577,3 +577,10 @@
 }
 .sv-other li:last-child { border-bottom: 1px solid var(--line); }
 .sv-other-used { color: var(--ink-2); }
+
+.rp-result { font-variant-numeric: tabular-nums; font-size: 1.125rem; }
+.rp-result.is-gain { color: var(--navy); }
+.rp-result.is-loss { color: #912b23; }
+.rp-extend { white-space: pre-line; color: var(--navy); font-size: var(--fs-14); font-weight: 500; padding: 12px 14px; border-left: 3px solid var(--light); margin-top: 6px; line-height: 1.65; font-variant-numeric: tabular-nums; background: var(--canvas); }
+.rp-table th, .rp-table td { overflow-wrap: anywhere; }
+@media (max-width: 480px) { .rp-table th, .rp-table td { padding-inline: 3px; white-space: normal; } }

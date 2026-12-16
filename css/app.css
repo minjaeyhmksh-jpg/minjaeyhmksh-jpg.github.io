@@ -1026,3 +1026,21 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action
     animation-iteration-count: 1 !important;
   }
 }
+
+/* 작은 화면에서도 선택 기준과 입력 오류를 바로 읽을 수 있게 한다. */
+.screen-intro .title-hero { text-wrap: balance; max-width: 16em; }
+.screen-intro .lead { color: var(--ink); }
+.screen-intro .why { margin-top: 24px; padding-top: 20px; }
+.screen-intro .fact-big { color: var(--navy); }
+.seg:not(.seg-night) .opt[aria-checked="true"] { box-shadow: inset 0 0 0 2px var(--navy); color: var(--navy); }
+.meter-fill { background: #a86307; }
+.form-warning, .form-note { font-size: var(--fs-14); line-height: 1.5; margin: 10px 0 0; text-wrap: pretty; }
+.form-note { color: var(--navy); }
+.form-warning { color: #912b23; font-weight: 500; }
+.field-box:has(.input[aria-invalid="true"]) { border-color: #912b23; box-shadow: 0 0 0 1px #912b23; }
+.btn-main:disabled, .stop:disabled { background: var(--canvas-deep); color: #545866; cursor: not-allowed; }
+.load-error { display: grid; place-items: center; height: calc(100 * var(--dvh)); padding: 20px; background: var(--paper); overflow: auto; color: var(--ink); }
+.load-error main { max-width: 28rem; }
+.load-error .btn { margin-top: 20px; }
+@media (max-height: 700px) { .screen-intro .why { margin-top: 16px; padding-top: 16px; } }
+@media (forced-colors: active) { .seg .opt[aria-checked="true"] { outline: 2px solid Highlight; } }

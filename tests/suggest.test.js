@@ -86,7 +86,24 @@ test('소품점이 아닌 업종은 입력한 금액과 원가를 쓰지 않는�
   }
 });
 
-test('약속 수는 정수 계산과 같고 20건을 넘지 않는다', () => {
+test('한도를 넘는 조건은 필요한 약속과 예상 부족액을 보여 주되 추천하지 않는다', () => {
+  const over = calc({ trade: 'goods', ticket: 3000, costRate: 0.5 });
+  assert.equal(over.pledges, null);
+  assert.equal(over.required, 40);
+  assert.equal(over.shortfall, 7866);
+  const limit = calc({ trade: 'goods', ticket: 6000, costRate: 0.5 });
+  assert.equal(limit.pledges, 20);
+  assert.equal(limit.shortfall, 0);
+  assert.equal(calc({ trade: 'goods', ticket: 5000, costRate: 0.6 }).required, 30);
+});
+
+test('5인 이상 직원도 30%에서 필요한 약속 수를 따로 계산한다', () => {
+  const r = calc({ big: true, stayer: 'staff' });
+  assert.equal(r.pledgesAt30, 17);
+  assert.equal(r.pledges, 10);
+});
+
+test('약속 수는 정수 계산과 같고 20건이 넘으면 제안을 멈춘다', () => {
   const tickets = [1000, 1234, 5000, 9999, 14224, 33333, 62976, 100000, 999999];
   const costs = [0, 0.1, 0.25, 0.3, 0.407, 0.5, 0.7, 0.9, 0.95];
   for (const trade of Object.keys(S.TRADES)) {
@@ -107,8 +124,9 @@ test('약속 수는 정수 계산과 같고 20건을 넘지 않는다', () => {
               // 가장 작은 p: p * 오는 비율 >= 필요한 결제
               let p = 1;
               while (p * rate10 < r.needMax * 10) p += 1;
-              assert.equal(r.pledges, Math.min(20, p));
-              assert.ok(r.pledges >= 1 && r.pledges <= S.MAX_PLEDGES);
+              assert.equal(r.required, p);
+              assert.equal(r.pledges, p > 20 ? null : p);
+              assert.equal(r.over, p > 20);
               assert.ok(Number.isInteger(r.left) && r.left > 0);
             }
           }

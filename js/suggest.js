@@ -38,7 +38,8 @@
 
   function empty() {
     return { ready: false, ticket: null, costRate: null, left: null, wageMin: null, wageMax: null,
-      needMin: null, needMax: null, visitRate: null, pledges: null };
+      needMin: null, needMax: null, visitRate: null, pledges: null, required: null,
+      pledgesAt30: null, over: false, shortfall: null };
   }
 
   function calc(input) {
@@ -57,9 +58,14 @@
     const needMax = ceilDiv(wage.max, left);
     // 오는 비율은 10분율 정수로 둔다 (0.5 = 5, 0.3 = 3)
     const rate10 = premium ? 5 : 3;
-    const pledges = Math.min(MAX_PLEDGES, ceilDiv(needMax * 10, rate10));
+    // 한도는 화면에서 다룰 수 있는 수다. 손해를 메우는 데 필요한 수를 자르지 않는다.
+    const required = ceilDiv(needMax * 10, rate10);
+    const over = required > MAX_PLEDGES;
+    const pledges = over ? null : required;
+    const pledgesAt30 = ceilDiv(needMax * 10, 3);
+    const shortfall = Math.max(0, wage.max - left * MAX_PLEDGES * rate10 / 10);
     return { ready: true, ticket, costRate, left, wageMin: wage.min, wageMax: wage.max,
-      needMin, needMax, visitRate: rate10 / 10, pledges };
+      needMin, needMax, visitRate: rate10 / 10, pledges, required, over, shortfall, pledgesAt30 };
   }
 
   A.suggest = { TRADES, HOURLY_WAGE, EXTRA_HOURS, VAT, FOOD_COST, MAX_PLEDGES,

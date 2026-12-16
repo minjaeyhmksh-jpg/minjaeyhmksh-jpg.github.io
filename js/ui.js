@@ -301,33 +301,44 @@
     ], 'choice-stay');
 
     // 소품점: 결제 1건 금액과 원가 비율을 직접 넣는다
-    function field(labelText, unit, mode, read) {
+    function field(labelText, unit, mode, hintText, read) {
       const id = nid('in');
-      const input = h('input', { id, class: 'input num', type: 'text', inputmode: mode, autocomplete: 'off', spellcheck: 'false' });
-      input.addEventListener('input', () => read(input));
-      input.addEventListener('blur', () => read(input, true));
-      return { input, el: h('div', { class: 'field' }, h('label', { for: id, class: 'field-label', text: labelText }), h('div', { class: 'field-box' }, input, h('span', { class: 'field-unit', 'aria-hidden': 'true', text: unit }))) };
+      const input = h('input', { id, class: 'input num', type: 'text', inputmode: mode, required: true,
+        autocomplete: 'off', spellcheck: 'false', 'aria-describedby': id + '-hint' });
+      const hint = h('p', { id: id + '-hint', class: 'fine', text: hintText, 'aria-live': 'polite' });
+      const check = (done) => {
+        const ok = read(input, done);
+        const invalid = !ok && (done || !!input.value.trim());
+        setAttr(input, 'aria-invalid', invalid ? 'true' : null);
+        flag(hint, 'form-warning', invalid);
+        setText(hint, invalid ? hintText + ' 범위로 입력해 주세요.' : hintText);
+      };
+      input.addEventListener('input', () => check(false));
+      input.addEventListener('blur', () => check(true));
+      return { input, el: h('div', { class: 'field' },
+        h('label', { for: id, class: 'field-label', text: labelText }),
+        h('div', { class: 'field-box' }, input, h('span', { class: 'field-unit', 'aria-hidden': 'true', text: unit })), hint) };
     }
     const parse = (s) => {
-      const t = String(s).replace(/[,\s]/g, '');
-      if (!/^\d+(\.\d+)?$/.test(t)) return null;
-      return Number(t);
+      const t = String(s).trim();
+      if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(t)) return null;
+      return Number(t.replace(/,/g, ''));
     };
-    const ticket = field(c.ticket, c.ticketUnit, 'numeric', (input, done) => {
+    const ticket = field(c.ticket, c.ticketUnit, 'numeric', '1,000~1,000,000원', (input, done) => {
       const n = parse(input.value);
-      const ok = n !== null && S().validTicket(n);
-      setAttr(input, 'aria-invalid', input.value.trim() && !ok ? 'true' : null);
+      const ok = Number.isInteger(n) && S().validTicket(n);
       act.setMy({ ticket: ok ? n : null });
       if (done && ok) input.value = T().num(n);
+      return ok;
     });
-    const cost = field(c.cost, c.costUnit, 'decimal', (input) => {
+    const cost = field(c.cost, c.costUnit, 'decimal', '0~95%', (input) => {
       const n = parse(input.value);
-      const ok = n !== null && S().validCost(Math.round(n * 10) / 1000);
-      setAttr(input, 'aria-invalid', input.value.trim() && !ok ? 'true' : null);
-      act.setMy({ costRate: ok ? Math.round(n * 10) / 1000 : null });
+      const ok = n !== null && S().validCost(n / 100);
+      act.setMy({ costRate: ok ? n / 100 : null });
+      return ok;
     });
     if (state.my.ticket !== null) ticket.input.value = T().num(state.my.ticket);
-    if (state.my.costRate !== null) cost.input.value = String(Math.round(state.my.costRate * 1000) / 10);
+    if (state.my.costRate !== null) cost.input.value = String(Number((state.my.costRate * 100).toFixed(6)));
     const goods = h('div', { class: 'goods' }, ht('p', { class: 'fine' }, c.goods), h('div', { class: 'fields' }, ticket.el, cost.el));
 
     const wageV = h('dd', { class: 'num' });
@@ -335,12 +346,13 @@
     const leftV = h('dd', { class: 'num' });
     const leftT = h('dt', {});
     const need = h('p', { class: 'need' });
-    const sug = h('p', { class: 'suggest' });
+    const sug = h('p', { class: 'suggest', 'aria-live': 'polite' });
+    const compare = h('p', { class: 'fine form-note' });
     const calc = h('div', { class: 'calc' },
       h('dl', { class: 'calc-lines' },
         h('div', {}, wageT, wageV),
         h('div', {}, leftT, leftV)),
-      need, sug);
+      need, sug, compare);
     const empty = ht('p', { class: 'calc-empty' }, c.goodsEmpty);
 
     const stepM = stepper({ label: c.pledges, lessText: c.less, moreText: c.more,
@@ -357,11 +369,14 @@
     const basis = h('details', { class: 'basis' }, h('summary', {}, h('span', { text: c.basisTitle }), icon('chevron')), basisList);
 
     // 고르기, 계산, 조건 순서. 노트북 한 화면에 조건(약속, 이웃)까지 들어가게 한다
+    const steps = h('div', { class: 'steppers' }, stepM.el, stepK.el);
+    const hadPledges = Object.keys(state.pledges).length > 0;
+    const resetNote = h('p', { class: 'fine form-note' });
     const el = h('div', { class: 'screen screen-condition' },
-      eyebrow, title,
+      eyebrow, title, resetNote,
       h('div', { class: 'choices' }, trade.el, h('div', { class: 'choice-row' }, staff.el, stay.el)),
       goods, calc, empty,
-      h('div', { class: 'steppers' }, stepM.el, stepK.el),
+      steps,
       basis);
 
     let cur = state;
@@ -377,6 +392,12 @@
       stay.rs[0].set(my.stayer);
       stay.rs[1].set(my.people);
       const isGoods = my.trade === 'goods';
+      const allowed = r.ready && !r.over;
+      show(resetNote, hadPledges);
+      if (hadPledges) setText(resetNote, Object.keys(st.pledges).length
+        ? '설정을 바꾸면 이전 약속을 지우고 새로 시작해요.'
+        : '새 시연이에요. 이전 약속은 옮기지 않았어요.');
+      show(steps, allowed);
       show(goods, isGoods);
       show(calc, r.ready);
       show(empty, isGoods && !r.ready);
@@ -386,14 +407,24 @@
         setText(leftV, T().won(r.left));
         put(leftT, typeof c.left === 'function' ? c.left(T().won(r.ticket)) : c.left);
         put(need, c.need(r.needMin, r.needMax));
-        put(sug, c.suggest(r.pledges, r.visitRate));
+        flag(sug, 'form-warning', r.over);
+        if (r.over) {
+          put(sug, '방문율 ' + Math.round(r.visitRate * 100) + '%라면 약속 ' + T().num(r.required) +
+            '건이 필요해요. 시연 한도 ' + S().MAX_PLEDGES + '건으로는 인건비가 ' +
+            T().won(r.shortfall) + ' 부족해요. 입력값을 확인하거나 다른 업종을 골라 주세요.');
+        } else {
+          put(sug, c.suggest(r.pledges, r.visitRate));
+        }
+        show(compare, r.visitRate > 0.3);
+        if (r.visitRate > 0.3) put(compare, '인건비를 ' + T().won(r.wageMax) +
+          '으로 보면 방문율 30%에서는 약속 ' + T().num(r.pledgesAt30) + '건이 필요해요.');
       }
       stepM.set(c.pledgesValue(mine.m), mine.m > L().M_MIN, mine.m < L().M_MAX);
       stepK.set(c.neighborsValue(mine.k), mine.k > L().K_MIN, mine.k < L().K_MAX);
-      const same = r.ready && mine.m === r.pledges;
-      setText(sugMark, r.ready ? c.suggested(r.pledges) : '');
+      const same = allowed && mine.m === r.pledges;
+      setText(sugMark, allowed ? c.suggested(r.pledges) : '');
       show(sugMark, same);
-      show(sugBtn, r.ready && !same);
+      show(sugBtn, allowed && !same);
       setText(meMark, typeof c.withMe === 'function' ? c.withMe(mine.k + 1) : '');
       const b = c.basis;
       const lines = [
@@ -410,7 +441,11 @@
     // 조건은 바로 위 두 칸에 보이므로 아래 줄에 다시 쓰지 않는다
     return {
       el, title, update,
-      bar() { return { main: { text: c.submit, run: act.submit } }; }
+      bar() {
+        const r = S().calc(cur.my);
+        const message = !r.ready ? '결제액과 원가를 확인해 주세요' : r.over ? '시연 한도를 넘었어요' : '';
+        return { main: { text: message || c.submit, disabled: !!message, run: act.submit } };
+      }
     };
   }
 
@@ -850,6 +885,23 @@
     const status = roomStatus(act);
     const fallbackTitle = h('h1', { class: 'title', tabindex: '-1', text: T().report.title });
     const el = h('div', { class: 'screen screen-report' }, status.el, host);
+    function unavailable(st, guestRoom) {
+      // 기록 파일이 없을 때에도 체험한 밤의 결과와 성수 기록을 구분한다.
+      const content = [fallbackTitle];
+      if (st.result) {
+        const n = L().night(st);
+        content.push(h('p', { class: 'need', text: '가상 골목 · 점등 ' + n.openCount + '곳 · 약속 ' + n.pledgesTotal + '건' }));
+        if (!guestRoom && n.mine.open && n.mine.profit !== null) {
+          const m = n.mine;
+          content.push(h('p', { class: 'sub', text: m.label + ' · 결제 ' + m.payments + '건 · 매출 ' + T().won(m.sales) }),
+            h('p', { class: 'fine', text: '인건비까지 빼면 ' + T().won(Math.abs(m.profit)) +
+              (m.profit < 0 ? ' 부족해요.' : ' 남아요.') + ' 전기·난방비는 따로 계산해요.' }));
+        }
+      }
+      content.push(h('p', { class: 'calc-empty form-warning', role: 'alert', text: '성수 기록을 불러오지 못했어요. 연결을 확인하고 다시 시도해 주세요.' }),
+        h('button', { type: 'button', class: 'btn btn-soft', on: { click: () => window.location.reload() } }, '다시 불러오기'));
+      host.replaceChildren(...content);
+    }
     let last = null;
     let lastRoom = null;
     let drawn = false;
@@ -861,17 +913,19 @@
         if (st === last && guestRoom === lastRoom) return;
         last = st;
         lastRoom = guestRoom;
-        if (A.report && typeof A.report.render === 'function') {
+        drawn = false;
+        if (A.nights && Array.isArray(A.nights.nights) && A.nights.nights.length &&
+            A.report && typeof A.report.render === 'function') {
           try {
             // 실제 밤만 보러 왔으면 마지막 단추 대신 아래 버튼 줄의 '직접 켜 보기'가 다음 길이다
             const again = guestRoom ? act.alone : st.result ? act.again : null;
             const o = { state: st, owner: !guestRoom, onPayments: act.payments, onAgain: again, onSources: act.sources };
             if (guestRoom) o.againText = T().room.alone;
             A.report.render(host, o);
-            drawn = true;
+            drawn = !!host.firstChild;
           } catch (e) { drawn = false; }
         }
-        if (!drawn && !host.firstChild) host.appendChild(fallbackTitle);
+        if (!drawn) unavailable(st, guestRoom);
         const t = host.querySelector('h1') || host.querySelector('h2');
         if (t) {
           if (!t.hasAttribute('tabindex')) t.setAttribute('tabindex', '-1');
@@ -1030,6 +1084,7 @@
     show(d.mainBtn, !!b.main);
     if (b.main) {
       setText(d.mainBtn, b.main.text);
+      d.mainBtn.disabled = !!b.main.disabled;
       mainRun = b.main.run;
       arm(d.mainBtn, b.main.text);
     } else mainRun = null;
@@ -1050,6 +1105,8 @@
 
     // 머리줄. 방에 들어온 휴대폰에는 역할 바꾸기와 처음부터가 없다
     d.role.set(state.role);
+    const incomplete = state.phase === 'condition' && !L().canAdvance(state);
+    d.role.el.querySelectorAll('button').forEach((b, i) => { b.disabled = incomplete && i === 1; });
     show(d.role.el, !guestRoom);
     show(d.restart, !guestRoom);
     const j = state.result;
@@ -1081,6 +1138,7 @@
     const order = T().timeline.map((t) => t.id);
     const at = order.indexOf(state.phase);
     d.stops.forEach((s, i) => {
+      s.el.disabled = incomplete && s.id !== 'condition';
       setAttr(s.el, 'aria-current', i === at ? 'step' : null);
       flag(s.el, 'is-past', i < at);
       flag(s.el, 'is-now', i === at);

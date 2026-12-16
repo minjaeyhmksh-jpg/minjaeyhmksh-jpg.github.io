@@ -55,7 +55,12 @@
   // 저장해 둔 상태는 A.alley.restore가 검사해서 되살린다. 맞지 않으면 null
   function revive(raw) {
     if (!raw || typeof A.alley.restore !== 'function') return null;
-    try { return A.alley.restore(raw); } catch (e) { return null; }
+    try {
+      const s = A.alley.restore(raw);
+      // 예전 버전에서 저장한 입력 누락·한도 초과 결과를 판정으로 다시 보여 주지 않는다.
+      if (s && !A.alley.canAdvance(s) && s.phase !== 'condition') return null;
+      return s;
+    } catch (e) { return null; }
   }
 
   function newVisitor() {
@@ -343,6 +348,14 @@
     const opt = o || {};
     if (!next || next === state) return false;
     const prev = state;
+    // 16시 조건을 새로 정하면 지난 손님의 선택과 이전 저녁 번호를 함께 만료시킨다.
+    const replaced = prev.phase === 'condition' && next.phase === 'condition' &&
+      next.pledges !== prev.pledges && (Object.keys(prev.pledges).length || Object.keys(wishes).length);
+    if (replaced) {
+      evening = nextEvening();
+      wishes = {};
+      sent = {};
+    }
     // 가게 화면이 약속 단계로 돌아오면 그사이 휴대폰이 바란 약속을 넣는다
     if (host && next.phase === 'pledge' && prev.phase !== 'pledge') next = applyWishes(next);
     state = next;
@@ -356,6 +369,7 @@
       } catch (e) { /* 기록을 못 남겨도 계속한다 */ }
     }
     render({ focus: moved, roleChanged: prev.role !== next.role, sceneLater: !!arrival && moved && next.phase === 'pledge' });
+    if (replaced) A.ui.announce('새 시연을 시작했어요. 이전 약속은 옮기지 않았어요.');
     publish();
     return true;
   }
@@ -574,6 +588,7 @@
     useSuggestion: () => commit(A.alley.useSuggestion(state)),
     // 조건을 건 가게(A)의 업종을 손님 목록의 첫 묶음으로 보여 준다
     submit() {
+      if (!A.alley.canAdvance(state)) return;
       const s = A.alley.setWant(A.alley.setRole(A.alley.setPhase(state, 'pledge'), 'guest'), state.my.trade);
       commit(s, { push: true });
     },
@@ -602,7 +617,28 @@
 
   function start() {
     const root = document.getElementById('app');
-    if (!root || !A.alley || !A.ui || !A.copy) return;
+    if (!root) return;
+    if (!A.alley || !A.ui || !A.copy || !A.suggest || typeof globalThis.lightAlley !== 'function') {
+      // 로드 실패를 실제 미점등으로 표시하면 가게의 판단 근거가 바뀐다.
+      const box = document.createElement('main');
+      box.className = 'screen';
+      box.setAttribute('role', 'alert');
+      const title = document.createElement('h1');
+      title.className = 'title';
+      title.textContent = '판정 도구를 불러오지 못했어요';
+      const help = document.createElement('p');
+      help.className = 'sub';
+      help.textContent = '연결 상태를 확인해 주세요. 아직 판정하지 않았어요.';
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'btn btn-main';
+      retry.textContent = '다시 불러오기';
+      retry.addEventListener('click', () => window.location.reload());
+      box.append(title, help, retry);
+      root.className = 'load-error';
+      root.replaceChildren(box);
+      return;
+    }
     if (A.brand) document.title = A.brand.title;
     const mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
     reduced = !!(mq && mq.matches);
