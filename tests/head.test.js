@@ -47,6 +47,18 @@ test('설명은 처음 화면의 본문 그대로다', () => {
   assert.equal(meta('og:description'), copy.intro.body);
 });
 
+test('공유 미리보기 그림은 전체 주소이고, 파일이 1200x630이다', () => {
+  const base = meta('og:url');
+  assert.match(base, /^https:\/\/[a-z0-9.-]+\/$/, '주소는 https로 시작하고 /로 끝난다');
+  assert.equal(meta('og:image'), base + 'og.png');
+  const png = fs.readFileSync(path.join(root, 'og.png'));
+  assert.equal(png.readUInt32BE(16), Number(meta('og:image:width')));
+  assert.equal(png.readUInt32BE(20), Number(meta('og:image:height')));
+  assert.ok(png.length < 1024 * 1024, '1MB보다 작다');
+  assert.ok(meta('og:image:alt').length > 10, '그림 설명');
+  assert.equal(meta('twitter:card'), 'summary_large_image');
+});
+
 test('머리에 서비스 이름이 다른 모양으로 들어가 있지 않다', () => {
   // brand.name이 나오는 곳은 제목, og:title, og:site_name, application-name, apple-mobile-web-app-title 다섯 곳뿐이다
   const count = head.split(brand.name).length - 1;
