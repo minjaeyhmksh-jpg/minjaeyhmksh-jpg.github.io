@@ -1,0 +1,89 @@
+/* 골목 그림(초안 1). 모습은 클래스로 정하고, 바뀌는 순간의 움직임은 scene.js가 그 요소에만 준다(투명도와 이동). */
+.al-wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0B1226;
+}
+.al-scene {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  font-family: "Alley Sans", "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.al-scene .deco,
+.al-scene .sv,
+.al-scene .here,
+.al-scene .mine-l,
+.al-scene .ring { pointer-events: none; }
+.al-scene .shop { outline: none; }
+.al-scene .shop[role="button"] { cursor: pointer; }
+.al-scene .hit { pointer-events: all; }
+
+/* 키보드 초점: 누를 수 있는 가게(약속을 받는 동안)만 */
+.al-scene .ring { opacity: 0; transition: opacity 120ms cubic-bezier(.23, 1, .32, 1); }
+.al-scene .shop[role="button"]:focus-visible .ring { opacity: 1; }
+@media (hover: hover) {
+  .al-scene .shop[role="button"]:hover .ring { opacity: .45; }
+  .al-scene .shop[role="button"]:focus-visible:hover .ring { opacity: 1; }
+}
+
+/* 꺼진 모습이 기본이다 */
+.al-scene .str,
+.al-scene .bn,
+.al-scene .halo,
+.al-scene .inner,
+.al-scene .lw,
+.al-scene .sl,
+.al-scene .sg,
+.al-scene .tally,
+.al-scene .tf,
+.al-scene .plate,
+.al-scene .veil,
+.al-scene .band,
+.al-scene .board,
+.al-scene .pool,
+.al-scene .ppl,
+.al-scene .wash { opacity: 0; }
+
+/* 전구 줄, 켜진 전구 */
+.al-scene .sv.strings .str,
+.al-scene .bn.on { opacity: 1; }
+
+/* 문을 연 가게: 셔터가 올라가 있고, 안쪽과 벽돌과 간판이 밝고, 보도에 빛과 사람과 입간판 */
+.al-scene .sv.up .shutter { transform: translateY(var(--lift)); }
+.al-scene .sv.up .inner,
+.al-scene .sv.up .lw,
+.al-scene .sv.up .sl,
+.al-scene .sv.up .sg,
+.al-scene .board.on,
+.al-scene .pool.on,
+.al-scene .ppl.on,
+.al-scene.lit .wash { opacity: 1; }
+
+/* 숫자 패와 사유 패 */
+.al-scene .sv.show-tally .tally,
+.al-scene .sv.out .plate { opacity: 1; }
+/* 아직 열 준비가 안 된 가게(약속이 덜 모였거나 이웃이 모자람): 점선 테에 흐린 글자. 준비된 가게: 밝은 실선 테 */
+.al-scene .sv.quiet .tally rect { stroke: rgba(201, 210, 234, .5); stroke-dasharray: 3 2.5; }
+.al-scene .sv.quiet .tally text { fill: #93A1C6; font-weight: 500; }
+.al-scene .sv.full .tally rect { stroke: rgba(255, 227, 166, .75); stroke-width: 1.5px; }
+
+/* 가리기: 빠진 가게는 조금, 패널이 말하는 가게 밖은 더 */
+.al-scene .sv.out .veil { opacity: .2; }
+.al-scene .sv.dim3 .veil { opacity: .3; }
+.al-scene .sv.dim5 .veil { opacity: .5; }
+
+/* 크기가 바뀌며 번지는 빛은 제자리 가운데를 기준으로 */
+.al-scene .lw,
+.al-scene .pool { transform-box: fill-box; transform-origin: center; }
+
+/* 고가 철로 위의 2호선: 평소에는 그림 왼쪽 밖에 있다 */
+.al-scene .train-in { transform: translateX(var(--t0, -2000px)); }
