@@ -257,10 +257,14 @@
         h('h2', { class: 'h3', id, text: t }), lines.map((x) => ht('p', { class: 'fine' }, x)));
     };
     const asked = A.survey ? A.survey.lines() : [];
+    const contacts = A.survey && A.survey.contactSummary ? A.survey.contactSummary() : null;
+    const actual = h('button', { type: 'button', class: 'btn-text intro-real', on: { click: act.nights } },
+      icon('doc'), h('span', { text: c.nights }), h('span', { 'aria-hidden': 'true', text: '→' }));
     const el = h('div', { class: 'screen screen-intro' },
       title,
       ht('p', { class: 'lead' }, c.body),
       ht('p', { class: 'fine' }, c.virtual),
+      actual,
       h('section', { class: 'why', 'aria-labelledby': whyId },
         h('h2', { class: 'h2', id: whyId, text: c.whyTitle }),
         h('ul', { class: 'facts' }, c.why.map((w) => h('li', { class: 'fact' },
@@ -268,13 +272,17 @@
           ht('p', { class: 'fact-text' }, w.text)))),
         h('p', { class: 'source' }, tag(T().tag.real, 'real'), ' ', ht('span', {}, c.whySource))),
       asked.length ? words(T().survey.title, asked) : null,
+      contacts ? words('성수 가게에 연락해 봤어요', [
+        contacts.asOf + ' 기준, 전화 ' + contacts.tried + '곳 중 ' + contacts.answered +
+        '곳이 응답했어요. 통화 응답만으로 참여 의향을 판단할 수 없어 상인회와 함께 모집하는 방식을 검토하고 있어요.'
+      ]) : null,
       words(c.diffTitle, c.diff),
       h('button', { type: 'button', class: 'btn-text', on: { click: act.sources } }, icon('doc'), h('span', { text: T().header.sources })));
-    // 두 갈래(실제 기록 보기, 직접 해 보기)를 아래 버튼 줄에 나란히 두어 어느 크기에서나 바로 보이게 한다
+    // 두 체험 경로는 스크롤해도 보이게 둔다.
     return {
       el, title,
       update() {},
-      bar() { return { side: { text: c.nights, run: act.nights }, main: { text: c.start, run: act.start } }; }
+      bar() { return { side: { text: '현장 QR로 다 같이 켜기', run: act.live }, main: { text: c.start, run: act.start } }; }
     };
   }
 
@@ -295,6 +303,10 @@
     }
     const trade = group(c.trade, [{ kind: 'seg seg-fill', options: Object.keys(TR).map((t) => ({ value: t, text: TR[t].name })), onChange: (v) => act.setMy({ trade: v }) }], 'choice-trade');
     const staff = group(c.staff, [{ options: [{ value: 'small', text: c.small }, { value: 'big', text: c.big }], onChange: (v) => act.setMy({ big: v === 'big' }) }], 'choice-staff');
+    const rate = group('방문율 가정', [{ kind: 'seg seg-fill',
+      options: S().VISIT_RATES.map((v, i) => ({ value: v, text: ['보수적', '기본', '목표'][i] + ' ' + Math.round(v * 100) + '%' })),
+      onChange: (v) => act.setMy({ visitRate: v })
+    }], 'choice-rate');
     const stay = group(c.stayer, [
       { options: [{ value: 'owner', text: c.owner }, { value: 'staff', text: c.employee }], onChange: (v) => act.setMy({ stayer: v }) },
       { label: c.peopleLabel, options: [1, 2].map((n) => ({ value: n, text: c.people(n) })), onChange: (v) => act.setMy({ people: v }) }
@@ -374,7 +386,7 @@
     const resetNote = h('p', { class: 'fine form-note' });
     const el = h('div', { class: 'screen screen-condition' },
       eyebrow, title, resetNote,
-      h('div', { class: 'choices' }, trade.el, h('div', { class: 'choice-row' }, staff.el, stay.el)),
+      h('div', { class: 'choices' }, trade.el, h('div', { class: 'choice-row' }, staff.el, stay.el), rate.el),
       goods, calc, empty,
       steps,
       basis);
@@ -391,6 +403,7 @@
       staff.rs[0].set(my.big ? 'big' : 'small');
       stay.rs[0].set(my.stayer);
       stay.rs[1].set(my.people);
+      rate.rs[0].set(my.visitRate);
       const isGoods = my.trade === 'goods';
       const allowed = r.ready && !r.over;
       show(resetNote, hadPledges);
@@ -415,8 +428,8 @@
         } else {
           put(sug, c.suggest(r.pledges, r.visitRate));
         }
-        show(compare, r.visitRate > 0.3);
-        if (r.visitRate > 0.3) put(compare, '인건비를 ' + T().won(r.wageMax) +
+        show(compare, r.visitRate !== S().DEFAULT_VISIT_RATE);
+        if (r.visitRate !== S().DEFAULT_VISIT_RATE) put(compare, '인건비를 ' + T().won(r.wageMax) +
           '으로 보면 방문율 30%에서는 약속 ' + T().num(r.pledgesAt30) + '건이 필요해요.');
       }
       stepM.set(c.pledgesValue(mine.m), mine.m > L().M_MIN, mine.m < L().M_MAX);
@@ -675,7 +688,7 @@
     const { eyebrow, title } = head('', '');
     const big = h('p', { class: 'mine-big num' });
     const bulbs = bulbRow('mine-bulbs');
-    const mineCount = h('div', { class: 'mine-count' },
+    const mineCount = h('div', { class: 'mine-count', 'data-shop': 'A' },
       h('p', { class: 'mine-label', 'aria-hidden': 'true', text: c.pledges }), big, bulbs.el);
 
     // QR 카드는 휴대폰이 들어올 수 있을 때(가게가 방을 열었을 때)만 있다
@@ -733,7 +746,7 @@
         if (!r) {
           const bar = meterBar();
           r = { name: h('span', { class: 'row-name' }), cond: h('span', { class: 'nb-cond' }), count: h('span', { class: 'row-count num' }), miss: h('span', { class: 'row-miss' }), bar };
-          r.el = h('li', { class: 'nb' }, h('p', { class: 'nb-head' }, r.name, h('span', { class: 'nb-now' }, r.count, r.miss)), bar.el, r.cond);
+          r.el = h('li', { class: 'nb', 'data-shop': x.id }, h('p', { class: 'nb-head' }, r.name, h('span', { class: 'nb-now' }, r.count, r.miss)), bar.el, r.cond);
           nbRows.set(x.id, r);
           nbList.appendChild(r.el);
         }
@@ -837,7 +850,19 @@
     const offId = nid('off');
     const offList = h('ul', { class: 'off-list' });
     const off = h('section', { class: 'off', 'aria-labelledby': offId }, h('h2', { class: 'h3', id: offId, text: r.notOpen }), offList);
-    const el = h('div', { class: 'screen screen-result' }, eyebrow, title, body, status.el, h('div', { class: 'actions' }, retry), notice, why, off);
+    const visitTitle = h('h2', { class: 'h3' });
+    const visitStep = h('p', { class: 'visit-step', role: 'status' });
+    const depart = h('button', { type: 'button', class: 'btn btn-go', on: { click: act.depart } }, '지금 출발해요');
+    const check = h('button', { type: 'button', class: 'btn btn-go', on: { click: act.checkIn } }, '매장 도착 QR 체크인 체험');
+    const visit = h('section', { class: 'visit-card', hidden: true },
+      h('div', { class: 'visit-head' }, visitTitle, tag('체험', 'virtual')),
+      visitStep, depart, check,
+      h('p', { class: 'fine', text: '무료 약속 후 출발을 다시 묻고 도착하면 배지를 주는 방식이에요. 실제 위치 확인이나 알림 발송은 없어요.' }));
+    const nearby = h('details', { class: 'nearby', hidden: true },
+      h('summary', {}, h('span', { text: '지금 열려 있는 인근 심야 매장 보기 · 예시' }), icon('chevron')),
+      h('p', { class: 'fine', text: '늦게까지 여는 가상의 가게예요. 실제 영업 정보는 따로 확인해 주세요.' }),
+      h('ul', {}, ['골목 입구 커피점 · 도보 3분 · 자정까지', '역 앞 국숫집 · 도보 6분 · 새벽 1시까지'].map(t => h('li', { text: t }))));
+    const el = h('div', { class: 'screen screen-result' }, eyebrow, title, body, status.el, notice, visit, nearby, h('div', { class: 'actions' }, retry), why, off);
     let key = '';
     return {
       el, title,
@@ -858,6 +883,23 @@
         const nt = L().notice(st, st.role, view.visitor);
         put(nTitle, nt.title);
         put(nBody, nt.body);
+        const chosen = st.pledges[view.visitor];
+        const going = st.role === 'guest' && j.open.includes(chosen);
+        show(visit, going);
+        show(nearby, !j.lit || (st.role === 'guest' && !!chosen && !going));
+        if (going) {
+          const done = view.visit === 'arrived';
+          const moving = view.visit === 'departed';
+          const active = document.activeElement;
+          flag(visit, 'visit-done', done);
+          setText(visitTitle, done ? '성수 골목 단골 배지 +1' : labelOf(st, chosen) + ' 방문 약속');
+          setText(visitStep, done ? '도착 확인 완료 · 다음 방문 우선 알림 예시' :
+            moving ? '출발을 확인했어요. 이제 매장에 도착했다고 가정해 보세요.' : '약속한 가게에 갈 수 있나요?');
+          show(depart, !moving && !done);
+          show(check, moving);
+          if (active === depart && moving) check.focus({ preventScroll: true });
+          if (active === check && done) { visitTitle.tabIndex = -1; visitTitle.focus({ preventScroll: true }); }
+        }
         Array.from(appMark.children).forEach((b, i) => flag(b, 'is-lit', j.lit && i < Math.min(5, j.open.length)));
         const k = JSON.stringify(j) + st.role;
         if (k === key) return;
@@ -952,12 +994,14 @@
   let lastView = null;
 
   function screenKeyOf(state, view) {
+    if (state.phase === 'pledge' && view.live) return 'live';
     if (state.phase === 'pledge') return 'pledge-' + state.role;
     if (state.phase === 'result') return view.play ? 'play' : 'result';
     return state.phase;
   }
   const builders = {
     intro: buildIntro, condition: buildCondition, 'pledge-guest': buildGuest, 'pledge-shop': buildShop,
+    live: (actions, st, v) => A.live.create(actions, st, v),
     play: buildPlay, result: buildResult, report: buildReport
   };
 
@@ -971,9 +1015,10 @@
     // 좁은 화면에서는 글을 숨기고 아이콘만 보인다. 이름은 aria-label이 지킨다
     const restart = h('button', { type: 'button', class: 'top-btn', 'aria-label': H.restart, on: { click: () => act.restart() } }, icon('restart'), h('span', { class: 'top-btn-text', 'aria-hidden': 'true', text: H.restart }));
     const sources = h('button', { type: 'button', class: 'top-btn', 'aria-label': H.sources, on: { click: () => act.sources() } }, icon('doc'), h('span', { class: 'top-btn-text', 'aria-hidden': 'true', text: H.sources }));
+    const context = h('span', { class: 'context-tag', hidden: true });
     const header = h('header', { class: 'top' },
       h('p', { class: 'brand' }, mark, h('span', { class: 'brand-name', text: A.brand ? A.brand.name : '' })),
-      h('div', { class: 'top-tools' }, role.el, restart, sources));
+      h('div', { class: 'top-tools' }, context, role.el, restart, sources));
 
     // 그림 자리와 그 위의 알약 하나. 그림은 알약 아래부터 가게를 그린다(setInset)
     const sceneHost = h('div', { class: 'scene-host' });
@@ -1018,7 +1063,7 @@
     const sheet = buildSheet();
     root.replaceChildren(header, stage, panel, announcer, sheet.el);
 
-    dom = { root, header, mark, role, restart, sources, stage, sceneHost, caption, capTag, capText, capDiv, capNote, introSwitch, introPill, overlay, card, board, timeline, stops, scroll, status, statusText, statusDot, ghosts, mainBtn, sideBtn, wait, bar, panel, announcer, sheet, ghostKey: '' };
+    dom = { root, header, context, mark, role, restart, sources, stage, sceneHost, caption, capTag, capText, capDiv, capNote, introSwitch, introPill, overlay, card, board, timeline, stops, scroll, status, statusText, statusDot, ghosts, mainBtn, sideBtn, wait, bar, panel, announcer, sheet, ghostKey: '' };
 
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
@@ -1102,12 +1147,16 @@
     d.root.setAttribute('data-phase', state.phase);
     d.root.setAttribute('data-role', state.role);
     setAttr(d.root, 'data-room', guestRoom ? 'guest' : null);
+    setAttr(d.root, 'data-live', view.live ? 'true' : null);
 
     // 머리줄. 방에 들어온 휴대폰에는 역할 바꾸기와 처음부터가 없다
     d.role.set(state.role);
     const incomplete = state.phase === 'condition' && !L().canAdvance(state);
     d.role.el.querySelectorAll('button').forEach((b, i) => { b.disabled = incomplete && i === 1; });
-    show(d.role.el, !guestRoom);
+    const summary = state.phase === 'report';
+    show(d.role.el, !guestRoom && !summary && !view.live);
+    show(d.context, summary || !!view.live);
+    setText(d.context, summary ? '결과 요약' : '현장 QR');
     show(d.restart, !guestRoom);
     const j = state.result;
     let lit = 0;
@@ -1134,7 +1183,7 @@
     setText(d.capNote, decided || still ? T().intro.caption : T().scene.forecast);
 
     // 시간표. 처음 화면과, 처음 화면에서 바로 온 '성수의 실제 밤'에는 아직 하룻밤의 단계가 없다
-    show(d.timeline, !intro && !guestRoom && !realOnly);
+    show(d.timeline, !intro && !guestRoom && !realOnly && !view.live);
     const order = T().timeline.map((t) => t.id);
     const at = order.indexOf(state.phase);
     d.stops.forEach((s, i) => {
@@ -1162,7 +1211,7 @@
 
     // 큰 QR 판은 가게의 17시 화면에서 방을 열고 있을 때만
     const room = roomOf(view);
-    if (d.board.isOpen() && !(key === 'pledge-shop' && room.mode === 'host' && room.svg)) d.board.close(false);
+    if (d.board.isOpen() && !(['pledge-shop', 'live'].includes(key) && room.mode === 'host' && room.svg)) d.board.close(false);
     d.board.update(state, view);
 
     d.card.update(state, view);
@@ -1205,13 +1254,18 @@
   // 보고서 안의 '실제 기록' 부분으로 내려간다
   function scrollToReal() {
     if (!dom) return;
+    const tab = dom.scroll.querySelector('[data-report-tab="shop"]');
+    if (tab && tab.getAttribute('aria-selected') !== 'true') tab.click();
+    const latest = dom.scroll.querySelector('.rp-nights .rp-chip:last-child');
+    if (latest && latest.getAttribute('aria-pressed') !== 'true') latest.click();
     const want = T().report.realTitle;
-    const hit = Array.from(dom.scroll.querySelectorAll('h1, h2, h3')).find((e) => e.textContent.indexOf(want) >= 0);
+    const hit = dom.scroll.querySelector('[data-report-section="data"]') ||
+      Array.from(dom.scroll.querySelectorAll('h1, h2, h3')).find((e) => e.textContent.indexOf(want) >= 0);
     if (!hit) return;
     const box = dom.scroll.getBoundingClientRect();
     const dy = hit.getBoundingClientRect().top - box.top - 16;
     // 가상 부분이 없어 실제 기록이 이미 첫 화면 위쪽에 있으면 굴리지 않는다. 보고서 제목이 가려지지 않게 한다
-    if (dy > box.height / 3) dom.scroll.scrollTop += dy;
+    if (dy < 0 || dy > box.height / 3) dom.scroll.scrollTop += dy;
     if (!hit.hasAttribute('tabindex')) hit.setAttribute('tabindex', '-1');
     hit.focus({ preventScroll: true });
   }
@@ -1221,7 +1275,8 @@
   function openBoard(back) {
     if (!dom || !lastView) return;
     const room = roomOf(lastView);
-    if (!(screenKey === 'pledge-shop' && room.mode === 'host' && room.svg)) return;
+    if (!(['pledge-shop', 'live'].includes(screenKey) && room.mode === 'host' && room.svg)) return;
+    if (screenKey === 'live' && screen.el.getAttribute('data-connection') === 'fallback') return;
     dom.board.open(back);
   }
   function buildBoard() {
@@ -1268,7 +1323,9 @@
         }
         const phones = Number.isInteger(room.phones) ? room.phones : 0;
         setText(count, s.qrCount(room.people > 0 ? room.people : 0, phones));
-        put(body, room.status === 'lost' ? T().room.lost : s.qrBigBody);
+        put(body, room.status === 'lost' ? T().room.lost : view.live
+          ? '카페 A ‘갈게요’를 눌러 보세요. ' + view.live.receipt +
+            (view.live.demoCount ? ' · 시연용 1건 포함' : '') : s.qrBigBody);
       }
     };
     close.addEventListener('click', (e) => { if (e.detail && now() - openAt < GUARD_MS) return; api.close(true); });
@@ -1363,7 +1420,7 @@
       setAttr(less, 'aria-disabled', shop.crowd <= 0 ? 'true' : null);
       setAttr(more, 'aria-disabled', shop.crowd >= L().CROWD_MAX ? 'true' : null);
       const guestRoom = inGuestRoom(view);
-      show(crowd.parentNode, !guestRoom);
+      show(crowd.parentNode, !guestRoom && !view.live);
       const guest = state.role === 'guest';
       show(go, guest);
       if (!guest && goingKey) { goingKey = ''; going.replaceChildren(); }
@@ -1464,8 +1521,30 @@
 
   A.ui = {
     init, update, tick, focusTitle, announce, announceTitle, setClock, scrollToReal, inset,
-    openCard(id, back) { if (dom) { dom.card.open(id, back); } },
-    closeCard(restore) { if (dom) dom.card.close(restore); },
+    toggleQR() {
+      if (!dom) return;
+      if (dom.board.isOpen()) dom.board.close(true);
+      else openBoard(dom.scroll.querySelector('.live-qr-card') || document.activeElement);
+    },
+    closeQR() { if (dom && dom.board.isOpen()) dom.board.close(false); },
+    openCard(id, back) {
+      if (!dom) return;
+      const rows = dom.scroll.querySelectorAll('[data-shop]');
+      rows.forEach(row => {
+        const hit = row.getAttribute('data-shop') === id;
+        flag(row, 'scene-pick', hit);
+        if (!hit) return;
+        const more = row.closest('details');
+        if (more) more.open = true;
+        row.scrollIntoView({ block: 'center', inline: 'nearest' });
+      });
+      dom.card.open(id, back);
+    },
+    closeCard(restore) {
+      if (!dom) return;
+      dom.scroll.querySelectorAll('.scene-pick').forEach(row => flag(row, 'scene-pick', false));
+      dom.card.close(restore);
+    },
     cardId() { return dom ? dom.card.id : null; },
     openSources(opener) { if (dom) dom.sheet.open(opener); },
     screenKey: () => screenKey

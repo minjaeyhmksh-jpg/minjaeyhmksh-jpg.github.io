@@ -70,7 +70,7 @@
   function create() {
     const state = {
       v: 1, phase: 'intro', role: 'shop', spot: 'r1', want: 'cafe',
-      my: { trade: 'cafe', big: false, stayer: 'owner', people: 1, ticket: null, costRate: null, mTouched: false },
+      my: { trade: 'cafe', big: false, stayer: 'owner', people: 1, ticket: null, costRate: null, visitRate: suggest().DEFAULT_VISIT_RATE, mTouched: false },
       shops: DEMO.map((s) => Object.assign({}, s)),
       pledges: {}, result: null, payments: null
     };
@@ -151,6 +151,7 @@
     if (typeof patch.big === 'boolean') next.big = patch.big;
     if (isOn(patch.stayer, STAYERS)) next.stayer = patch.stayer;
     if (patch.people === 1 || patch.people === 2) next.people = patch.people;
+    if (S.validVisitRate(patch.visitRate)) next.visitRate = patch.visitRate;
     // 빈 칸이나 범위 밖의 값은 '아직 없음'(null)으로 둔다
     if (patch.ticket === null || typeof patch.ticket === 'number') next.ticket = S.validTicket(patch.ticket) ? patch.ticket : null;
     if (patch.costRate === null || typeof patch.costRate === 'number') next.costRate = S.validCost(patch.costRate) ? patch.costRate : null;
@@ -445,7 +446,7 @@
   }
 
   // ---------- 다음 날 보고서 ----------
-  // 다녀간 손님의 기본값은 제안에 쓴 방문율(30%, 5인 이상 가게에서 직원이 남으면 50%)과 같다.
+  // 다녀간 손님의 기본값은 조건 화면에서 고른 방문율(기본 30%)과 같다.
   // 제안값이 '필요한 결제 수 / 방문율'의 올림이라 제안값대로 열면 기본값이 인건비 밑으로 내려가지 않는다.
   // 소수 오차를 피하려고 방문율을 백분율 정수로 바꿔 계산한다
   function money(state, open, n) {
@@ -532,6 +533,7 @@
     const S = suggest();
     return isObj(my) && S.isTrade(my.trade) && typeof my.big === 'boolean' && isOn(my.stayer, STAYERS) &&
       (my.people === 1 || my.people === 2) && typeof my.mTouched === 'boolean' &&
+      (!has(my, 'visitRate') || S.validVisitRate(my.visitRate)) &&
       (my.ticket === null || S.validTicket(my.ticket)) && (my.costRate === null || S.validCost(my.costRate));
   }
 
@@ -546,14 +548,17 @@
     });
   }
 
-  const MY_KEYS = ['trade', 'big', 'stayer', 'people', 'ticket', 'costRate', 'mTouched'];
+  const MY_KEYS = ['trade', 'big', 'stayer', 'people', 'ticket', 'costRate', 'visitRate', 'mTouched'];
   const pick = (o, keys) => keys.reduce((out, k) => Object.assign(out, { [k]: o[k] }), {});
 
   // 검사를 마친 값으로 새 상태를 만든다. 결제 수가 틀리면 null.
   // 판정 없이 들어간 보고서(소개에서 바로 온 경우, result가 null)는 그대로 둔다
   function build(src) {
+    // 방문율이 없던 저장본도 읽되, 이미 걸었던 조건·약속은 다시 계산해 바꾸지 않는다.
+    const my = pick(src.my, MY_KEYS);
+    if (!has(src.my, 'visitRate')) my.visitRate = suggest().DEFAULT_VISIT_RATE;
     const state = Object.assign(create(), {
-      phase: src.phase, role: src.role, spot: src.spot, want: src.want, my: pick(src.my, MY_KEYS), pledges: src.pledges,
+      phase: src.phase, role: src.role, spot: src.spot, want: src.want, my, pledges: src.pledges,
       shops: DEMO.map((d, i) => Object.assign({}, d, pick(src.shops[i], ['trade', 'k', 'm', 'crowd'])))
     });
     const payments = src.payments === undefined ? null : src.payments;

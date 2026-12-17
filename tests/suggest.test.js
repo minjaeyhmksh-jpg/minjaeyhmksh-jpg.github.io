@@ -22,7 +22,7 @@ test('카페, 5인 미만, 사장 1명', () => {
 
 test('카페, 5인 이상, 직원 1명: 야간과 연장 가산', () => {
   const r = calc({ big: true, stayer: 'staff' });
-  assert.deepEqual([r.wageMin, r.wageMax, r.needMin, r.needMax, r.visitRate, r.pledges], [24075, 32100, 4, 5, 0.5, 10]);
+  assert.deepEqual([r.wageMin, r.wageMax, r.needMin, r.needMax, r.visitRate, r.pledges], [24075, 32100, 4, 5, 0.3, 17]);
 });
 
 test('디저트, 5인 미만, 사장 1명: 7054.5는 7055로 올린다', () => {
@@ -37,14 +37,14 @@ test('식당, 5인 미만, 사장 2명', () => {
 
 test('식당, 5인 이상, 직원 2명', () => {
   const r = calc({ trade: 'food', people: 2, big: true, stayer: 'staff' });
-  assert.deepEqual([r.wageMin, r.wageMax, r.needMin, r.needMax, r.pledges], [48150, 64200, 2, 2, 4]);
+  assert.deepEqual([r.wageMin, r.wageMax, r.needMin, r.needMax, r.pledges], [48150, 64200, 2, 2, 7]);
 });
 
 test('카페 2명: 5인 미만 사장, 5인 이상 직원', () => {
   const a = calc({ people: 2 });
   assert.deepEqual([a.wageMax, a.needMin, a.needMax, a.pledges], [32100, 5, 5, 17]);
   const b = calc({ people: 2, big: true, stayer: 'staff' });
-  assert.deepEqual([b.wageMin, b.wageMax, b.needMin, b.needMax, b.pledges], [48150, 64200, 7, 9, 18]);
+  assert.deepEqual([b.wageMin, b.wageMax, b.needMin, b.needMax, b.pledges, b.required, b.over], [48150, 64200, 7, 9, null, 30, true]);
 });
 
 test('가산은 5인 이상 가게의 직원에게만 붙는다', () => {
@@ -97,10 +97,38 @@ test('한도를 넘는 조건은 필요한 약속과 예상 부족액을 보여 
   assert.equal(calc({ trade: 'goods', ticket: 5000, costRate: 0.6 }).required, 30);
 });
 
-test('5인 이상 직원도 30%에서 필요한 약속 수를 따로 계산한다', () => {
-  const r = calc({ big: true, stayer: 'staff' });
+test('50%를 직접 고른 경우에만 낮은 약속 수를 쓰며 30% 비교값도 남긴다', () => {
+  const r = calc({ big: true, stayer: 'staff', visitRate: 0.5 });
   assert.equal(r.pledgesAt30, 17);
   assert.equal(r.pledges, 10);
+});
+
+test('선택한 방문율은 근로조건과 무관하며 기본은 모두 30%다', () => {
+  assert.deepEqual(S.VISIT_RATES, [0.2, 0.3, 0.5]);
+  assert.ok(Object.isFrozen(S.VISIT_RATES));
+  for (const [visitRate, ownerPledges, staffRequired] of [[0.2, 15, 25], [0.3, 10, 17], [0.5, 6, 10]]) {
+    const owner = calc({ visitRate });
+    const staff = calc({ visitRate, big: true, stayer: 'staff' });
+    assert.equal(owner.visitRate, visitRate);
+    assert.equal(staff.visitRate, visitRate);
+    assert.equal(owner.pledges, ownerPledges);
+    assert.equal(staff.required, staffRequired);
+    assert.equal(staff.pledges, staffRequired > S.MAX_PLEDGES ? null : staffRequired);
+    assert.equal(staff.over, staffRequired > S.MAX_PLEDGES);
+  }
+  for (const bad of [undefined, null, '0.5', 0, 0.4, 1, NaN, Infinity]) {
+    assert.equal(S.validVisitRate(bad), false);
+    assert.equal(calc({ visitRate: bad, big: true, stayer: 'staff' }).visitRate, 0.3);
+  }
+});
+
+test('20%와 높은 인건비의 필요한 약속은 20건으로 잘라 제안하지 않는다', () => {
+  const one = calc({ visitRate: 0.2, big: true, stayer: 'staff' });
+  assert.deepEqual([one.required, one.pledges, one.over, one.shortfall], [25, null, true, 1428]);
+  const two = calc({ visitRate: 0.2, big: true, stayer: 'staff', people: 2 });
+  assert.deepEqual([two.required, two.pledges, two.over, two.shortfall], [45, null, true, 33528]);
+  // 선택을 바꾸면 같은 비용으로 다시 계산한다. 50%에서도 필요한 18건을 그대로 쓴다.
+  assert.equal(calc({ visitRate: 0.5, big: true, stayer: 'staff', people: 2 }).pledges, 18);
 });
 
 test('약속 수는 정수 계산과 같고 20건이 넘으면 제안을 멈춘다', () => {
@@ -113,7 +141,7 @@ test('약속 수는 정수 계산과 같고 20건이 넘으면 제안을 멈춘�
           for (const ticket of tickets) {
             for (const costRate of costs) {
               const r = S.calc({ trade, big, stayer, people, ticket, costRate });
-              const rate10 = big && stayer === 'staff' ? 5 : 3;
+              const rate10 = 3;
               // 가장 작은 n: n * 남는 돈 >= 인건비
               let n = 1;
               while (n * r.left < r.wageMin) n += 1;

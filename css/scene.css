@@ -25,14 +25,35 @@
 .al-scene .ring { pointer-events: none; }
 .al-scene .shop { outline: none; }
 .al-scene .shop[role="button"] { cursor: pointer; }
-.al-scene .hit { pointer-events: all; }
+.al-scene .hit,
+.al-scene .badge-hit { pointer-events: none; }
+.al-scene .shop[role="button"] .hit,
+.al-scene .shop[role="button"] .badge-hit { pointer-events: all; }
+
+/* 간판과 숫자 패를 감싼 테두리는 약속 단계에서만 나타난다. 가게마다 탭 자리는 하나다. */
+.al-scene .badge-outline {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms cubic-bezier(.23, 1, .32, 1), stroke 120ms cubic-bezier(.23, 1, .32, 1);
+}
+.al-scene .shop[role="button"] .badge-outline { opacity: .55; }
+.al-scene .shop[role="button"].is-selected .badge-outline,
+.al-scene .shop[role="button"]:focus-visible .badge-outline {
+  opacity: 1;
+  stroke: #FFC65C;
+  stroke-width: 2;
+}
 
 /* 키보드 초점: 누를 수 있는 가게(약속을 받는 동안)만 */
 .al-scene .ring { opacity: 0; transition: opacity 120ms cubic-bezier(.23, 1, .32, 1); }
 .al-scene .shop[role="button"]:focus-visible .ring { opacity: 1; }
 @media (hover: hover) {
+  .al-scene .shop[role="button"]:hover .badge-outline { opacity: 1; stroke: #FFC65C; }
   .al-scene .shop[role="button"]:hover .ring { opacity: .45; }
   .al-scene .shop[role="button"]:focus-visible:hover .ring { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .al-scene .badge-outline { transition: none; }
 }
 
 /* 꺼진 모습이 기본이다 */

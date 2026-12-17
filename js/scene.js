@@ -1226,10 +1226,20 @@
         `</g>`;
     }
     function hitGroup(b) {
+      const badge = badgeBox(b, G.tallyW);
       return `<g class="shop" data-id="${esc(b.id)}">` +
         `<rect class="hit" x="${n(b.x0)}" y="${n(b.top)}" width="${n(b.w)}" height="${n(b.base - b.top)}" fill="transparent"/>` +
+        // 간판과 약속 수 배지를 같은 버튼의 맨 위 누름 영역으로 둔다. 장식 그룹은 계속 읽기/클릭에서 제외한다.
+        `<g class="shop-badge"><rect class="badge-hit" ${badge} rx="5" fill="transparent"/>` +
+        `<rect class="badge-outline" ${badge} rx="5" fill="none" stroke="${C.on2}" stroke-width="1"/></g>` +
         `<rect class="ring" x="${n(b.x0 + 1)}" y="${n(b.top + 1)}" width="${n(b.w - 2)}" height="${n(b.base - b.top - 2)}" rx="6" fill="none" stroke="${C.light}" stroke-width="2"/>` +
         `</g>`;
+    }
+    function badgeBox(b, tallyW) {
+      const x = Math.min(b.sign.x, b.info.cx - tallyW / 2) - 2;
+      const right = Math.max(b.sign.x + b.sign.w, b.info.cx + tallyW / 2) + 2;
+      const y = b.sign.y - 2;
+      return `x="${n(x)}" y="${n(y)}" width="${n(right - x)}" height="${n(b.info.tallyBottom - y + 2)}"`;
     }
 
     function count(id) { const v = Number(st.counts[id]); return Number.isFinite(v) && v > 0 ? Math.floor(v) : 0; }
@@ -1363,6 +1373,7 @@
             if (inter) r.f.setAttribute('tabindex', '0');
             else r.f.removeAttribute('tabindex');
           }
+          r.f.classList.toggle('is-selected', inter && st.focus === s0.id);
         }
         if (sc && r.f) {
           const fin = st.final && !st.play;
@@ -1405,6 +1416,15 @@
       }
       const rc = r.tally.querySelector('rect');
       if (rc) { rc.setAttribute('x', n(cx - w / 2)); rc.setAttribute('width', n(w)); }
+      // '이웃 부족'으로 숫자 패가 넓어져도 배지 끝까지 같은 가게를 누를 수 있다.
+      if (r.f) {
+        const x = Math.min(b.sign.x, cx - w / 2) - 2;
+        const width = Math.max(b.sign.x + b.sign.w, cx + w / 2) + 2 - x;
+        r.f.querySelectorAll('.badge-hit, .badge-outline').forEach((el) => {
+          el.setAttribute('x', n(x));
+          el.setAttribute('width', n(width));
+        });
+      }
       t.textContent = s;
     }
 
@@ -1798,8 +1818,11 @@
     // ---------- 바깥에 내놓는 조작 ----------
     function onKey(e) {
       const g = e.target && e.target.closest ? e.target.closest('.shop') : null;
-      if (!g) return;
-      if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') { e.preventDefault(); fire(g); }
+      if (!g || g.getAttribute('role') !== 'button') return;
+      if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+        e.preventDefault();
+        if (!e.repeat) fire(g);
+      }
     }
     function onClick(e) {
       const g = e.target && e.target.closest ? e.target.closest('.shop') : null;

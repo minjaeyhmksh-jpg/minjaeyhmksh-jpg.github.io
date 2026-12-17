@@ -46,12 +46,12 @@ function device(name, opts) {
   const o = opts || {};
   const store = o.store || memoryStore();
   const dev = { name, store, timers: new Set(), sockets: new Set(), listeners: {}, docListeners: {}, asleep: false, dead: false, last: null, act: null };
-  const href = server.url + '/index.html' + (o.hash || '');
+  const href = server.url + '/index.html' + (o.search || '') + (o.hash || '');
   const ctx = {
     console, URLSearchParams, JSON, Math, Date, Promise, AbortController, Uint8Array, Uint32Array,
     crypto: webcrypto, performance,
     sessionStorage: store,
-    location: { protocol: 'http:', href, hash: o.hash || '', pathname: '/index.html', search: '' },
+    location: { protocol: 'http:', href, hash: o.hash || '', pathname: '/index.html', search: o.search || '' },
     history: { pushState() {}, replaceState() {} },
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     setTimeout(fn, ms) {
@@ -93,8 +93,11 @@ function device(name, opts) {
     init(root, act) { dev.act = act; return { sceneHost: null }; },
     update(state, view) { dev.last = { state, view: JSON.parse(JSON.stringify(view)) }; return false; },
     tick() {}, focusTitle() {}, announceTitle() {}, announce() {}, setClock() {}, screenKey: () => '',
-    openCard() {}, closeCard() {}, inset: () => 0, openSources() {}, scrollToReal() {}
+    openCard() {}, closeCard() {}, inset: () => 0, openSources() {}, scrollToReal() { dev.seesData = true; },
+    toggleQR() { dev.large = !dev.large; }, closeQR() { dev.large = false; }
   };
+  if (o.scene) A.scene = { mount: () => o.scene };
+  dev.key = (key, target) => (dev.docListeners.keydown || []).forEach(fn => fn({ key, target, preventDefault() {} }));
   MAIN.runInContext(ctx);
   dev.A = A;
   dev.ctx = ctx;
@@ -160,6 +163,53 @@ test.before(async () => {
 });
 test.afterEach(() => { [...devices].forEach((d) => d.kill(false)); });
 test.after(async () => { if (server) await server.close(); });
+
+test('live host uses the existing room, adds one labeled demo promise, and resets visits in a new evening', async () => {
+  const lap = device('live-laptop');
+  lap.act.live();
+  assert.equal(lap.state().phase, 'pledge');
+  assert.equal(lap.state().role, 'shop');
+  assert.equal(lap.view().live.demoCount, 0);
+  await until(() => lap.view().room.status === 'open', 4000, 'live host connected');
+  const code = lap.view().room.code;
+  const base = lap.A.alley.shopOf(lap.state(), 'A').crowd;
+  lap.act.liveDemo();
+  assert.equal(lap.A.alley.shopOf(lap.state(), 'A').crowd, base + 1);
+  assert.equal(lap.view().live.demoCount, 1);
+  assert.equal(lap.view().room.phones, 0, 'artificial promise is never counted as a phone promise');
+  lap.act.liveDemo();
+  assert.equal(lap.A.alley.shopOf(lap.state(), 'A').crowd, base + 1, 'a repeated demo click cannot inflate the count');
+
+  const ph = await readyPhone(lap);
+  await pledged(lap, ph, 'A');
+  assert.equal(lap.view().room.phones, 1);
+  ph.act.depart();
+  assert.equal(ph.view().visit, '', 'cannot depart before an accepted result');
+  lap.act.liveRetry();
+  assert.equal(lap.view().room.code, code, 'the same QR still works after reset');
+  assert.equal(lap.view().live.demoCount, 0);
+  assert.equal(lap.A.alley.shopOf(lap.state(), 'A').crowd, base);
+  assert.equal(phonePledges(lap).length, 0);
+  await until(() => ph.myPledge() === null && ph.state().phase === 'pledge', 3000, 'guest promise cleared for the new evening');
+
+  await pledged(lap, ph, 'A');
+  lap.act.liveJudge();
+  assert.equal(lap.state().phase, 'result');
+  assert.ok(lap.state().result.open.includes('A'), 'real judge opens the promised shop');
+  await until(() => ph.state().phase === 'result' && ph.state().result.open.includes('A'), 3000, 'guest receives the winning result');
+  ph.act.checkIn();
+  assert.equal(ph.view().visit, '', 'arrival must follow the departure action');
+  ph.act.depart();
+  assert.equal(ph.view().visit, 'departed');
+  ph.act.checkIn();
+  assert.equal(ph.view().visit, 'arrived');
+  assert.equal(lap.view().room.phones, 1, 'visit rehearsal does not create another promise');
+  lap.act.liveRetry();
+  await until(() => ph.view().visit === '' && ph.myPledge() === null, 3000, 'new evening clears departure and arrival');
+  lap.act.restart();
+  assert.equal(lap.state().phase, 'intro');
+  assert.equal(lap.view().live, null);
+});
 
 test('phone joins, waits while the laptop is at the intro or the condition, then promises', async () => {
   const lap = await laptopInRoom();
@@ -347,4 +397,67 @@ test('a quiet room does not chatter: few messages per phone and second', async (
   const per = (server.stats().events - before) / 8 / phones.length;
   // 휴대폰 한 대가 신호 간격마다 3건 남짓(인사 보냄과 받음, 상태 받음). 실제 20초 간격이면 100대에 초당 약 20건
   assert.ok(per * 4 < 4, 'events per phone and second ' + per.toFixed(2));
+});
+
+test('presenter shortcuts are isolated and consecutive results redraw guest shops', async () => {
+  const normal = device('regular');
+  normal.key('3');
+  assert.equal(normal.state().phase, 'intro');
+  const host = device('presenter', { search: '?present=1' });
+  host.key('3', { closest: () => true });
+  assert.equal(host.state().phase, 'intro');
+  host.key('4');
+  assert.equal(host.large, true);
+  assert.ok(!host.view().room.link.includes('present'));
+  const code = host.view().room.code;
+  host.key('4');
+  assert.equal(host.large, false);
+  assert.equal(host.view().room.code, code);
+  const lights = [];
+  const phone = device('guest', { hash: '#r=' + code + '&at=r1', scene: {
+    playJudge(j) { lights.push(j.open.length); return Promise.resolve(); }
+  }});
+  await until(() => phone.view().room.ready, 3500, 'guest ready');
+  host.key('2');
+  await until(() => lights.length === 1, 3500, 'first result');
+  host.key('3');
+  await until(() => lights.length === 2, 3500, 'next result while still on the result screen');
+  assert.deepEqual(lights, [0, 5]);
+  assert.equal(phone.state().result.open.length, 5);
+  host.key('5');
+  assert.equal(host.state().phase, 'report');
+  assert.ok(host.seesData);
+  host.key('1');
+  assert.equal(host.state().phase, 'intro');
+});
+
+test('a stale phone cannot submit into a new evening during the send throttle window', async () => {
+  const lap = device('host', { timing: { publish: 500 } });
+  lap.act.live();
+  const ph = await readyPhone(lap);
+  lap.act.liveDemo();
+  lap.act.liveRetry();
+  ph.act.pledge('A');
+  await until(() => ph.myPledge() === null, 3500, 'previous pledge is dropped');
+  assert.equal(phonePledges(lap).length, 0);
+  assert.equal(lap.A.alley.counts(lap.state()).A, 9);
+  await pledged(lap, ph, 'A');
+});
+
+test('guest check-in survives refresh only for the same successful promise', async () => {
+  const host = device('host');
+  host.act.live();
+  const store = memoryStore();
+  let guest = await readyPhone(host, store);
+  await pledged(host, guest, 'A');
+  host.act.liveJudge();
+  await until(() => guest.state().phase === 'result', 3000, 'guest result');
+  guest.act.depart();
+  guest.act.checkIn();
+  assert.equal(guest.view().visit, 'arrived');
+  guest.kill();
+  guest = await readyPhone(host, store);
+  assert.equal(guest.view().visit, 'arrived');
+  host.act.liveRetry();
+  await until(() => guest.view().visit === '', 3000, 'old check-in expired');
 });

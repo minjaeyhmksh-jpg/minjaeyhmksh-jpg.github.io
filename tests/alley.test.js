@@ -90,7 +90,7 @@ test('처음 상태', () => {
   assert.equal(s.role, 'shop');
   assert.equal(s.spot, 'r1');
   assert.equal(s.want, 'cafe');
-  assert.deepEqual(s.my, { trade: 'cafe', big: false, stayer: 'owner', people: 1, ticket: null, costRate: null, mTouched: false });
+  assert.deepEqual(s.my, { trade: 'cafe', big: false, stayer: 'owner', people: 1, ticket: null, costRate: null, visitRate: 0.3, mTouched: false });
   assert.deepEqual(s.pledges, {});
   assert.equal(s.result, null);
   assert.equal(s.payments, null);
@@ -175,12 +175,14 @@ test('helps: 이 약속이면 5곳이 켜져요', () => {
 test('업종마다 제안값으로 같은 이야기가 된다', () => {
   const cases = [
     [{ trade: 'cafe' }, 10, '카페 A'],
-    [{ trade: 'cafe', big: true, stayer: 'staff' }, 10, '카페 A'],
+    [{ trade: 'cafe', big: true, stayer: 'staff' }, 17, '카페 A'],
     [{ trade: 'cafe', people: 2 }, 17, '카페 A'],
-    [{ trade: 'cafe', people: 2, big: true, stayer: 'staff' }, 18, '카페 A'],
+    [{ trade: 'cafe', people: 2, big: true, stayer: 'staff', visitRate: 0.5 }, 18, '카페 A'],
+    [{ trade: 'cafe', visitRate: 0.2 }, 15, '카페 A'],
+    [{ trade: 'cafe', visitRate: 0.5 }, 6, '카페 A'],
     [{ trade: 'dessert' }, 10, '디저트 A'],
     [{ trade: 'food' }, 4, '식당 A'],
-    [{ trade: 'food', big: true, stayer: 'staff' }, 4, '식당 A'],
+    [{ trade: 'food', big: true, stayer: 'staff' }, 7, '식당 A'],
     [{ trade: 'goods', ticket: 20000, costRate: 0.5 }, 7, '소품점 A'],
     [{ trade: 'goods', ticket: 6000, costRate: 0.5 }, 20, '소품점 A']
   ];
@@ -277,6 +279,47 @@ test('setMy: 업종을 바꾸면 기본 인원, 손댄 약속 조건은 그대�
   assert.equal(L.useSuggestion(L.setPhase(s, 'intro')).phase, 'intro');
   const intro = L.setMy(L.create(), { trade: 'dessert' });
   assert.equal(L.shopOf(intro, 'A').trade, 'dessert');
+});
+
+test('방문율 선택은 조건을 다시 계산하고 업종·근로조건 변경 뒤에도 유지된다', () => {
+  let s = L.setPhase(L.create(), 'condition');
+  assert.equal(s.my.visitRate, 0.3);
+  s = L.setMy(s, { visitRate: 0.2 });
+  assert.deepEqual([s.my.visitRate, L.shopOf(s, 'A').m, L.shopOf(s, 'A').crowd], [0.2, 15, 14]);
+  assert.equal(L.setMy(s, { visitRate: 0.2 }), s);
+  for (const bad of [null, 0, 0.4, 1, '0.5', NaN, Infinity]) {
+    assert.equal(L.setMy(s, { visitRate: bad }), s);
+  }
+  s = L.setMy(s, { trade: 'food', big: true, stayer: 'staff' });
+  assert.equal(s.my.visitRate, 0.2);
+  assert.equal(L.shopOf(s, 'A').m, 10);
+  const pledged = L.pledge(L.setRole(s, 'guest'), 'me', 'A');
+  assert.equal(L.setMy(pledged, { visitRate: 0.5 }), pledged);
+  const edited = L.setMy(L.setPhase(pledged, 'condition'), { visitRate: 0.3 });
+  assert.deepEqual(edited.pledges, {});
+  assert.equal(L.shopOf(edited, 'A').m, 7);
+  // 사장님이 직접 정한 약속 수는 가정을 바꿔도 유지한다.
+  const manual = L.setMy(L.setCondition(edited, { m: 12 }), { visitRate: 0.5 });
+  assert.equal(manual.my.mTouched, true);
+  assert.equal(L.shopOf(manual, 'A').m, 12);
+  assert.equal(S.calc(manual.my).pledges, 4);
+  assert.equal(L.shopOf(L.useSuggestion(manual), 'A').m, 4);
+});
+
+test('낮은 방문율·높은 인건비로 한도를 넘으면 조건 화면의 모든 진행 경로를 막는다', () => {
+  for (const patch of [{ visitRate: 0.2, big: true, stayer: 'staff' }, { big: true, stayer: 'staff', people: 2 }]) {
+    const s = L.setMy(L.setPhase(L.create(), 'condition'), patch);
+    assert.equal(L.canAdvance(s), false);
+    assert.equal(L.shopOf(s, 'A').crowd, 0);
+    for (const phase of ['pledge', 'result', 'report']) assert.equal(L.setPhase(s, phase), s);
+    assert.equal(L.setRole(s, 'guest'), s);
+    assert.equal(L.revisit(s, { phase: 'result', role: 'guest' }, true), s);
+    const fixed = L.setMy(s, { visitRate: 0.5 });
+    assert.equal(L.canAdvance(fixed), true);
+    const p = L.setRole(fixed, 'guest');
+    assert.deepEqual(openIds(p), []);
+    assert.deepEqual(openIds(L.pledge(p, 'me', 'A')), ['A', 'B', 'C', 'D', 'E']);
+  }
 });
 
 test('setCondition: 16시 전에는 범위 안에서 자유롭게, 약속 단계에서는 낮추기만', () => {
@@ -578,7 +621,7 @@ test('night: 보고서 숫자', () => {
   assert.deepEqual(n.closed, [{ label: '식당 F', reason: '약속 3건 부족' }, { label: '소품점 G', reason: '약속 4건 부족' }, { label: '카페 H', reason: '이웃 1곳 부족' }]);
   // 다녀간 손님의 기본값은 제안과 같은 방문율 30%: 약속 10건이면 3명
   assert.deepEqual(n.mine, { open: true, label: '카페 A', count: 10, payments: 3, rate: 30, sales: 42672, afterCost: 23004, wage: 16050, profit: 6954 });
-  // 시범의 목표인 절반(5명)이면
+  // 방문 결과를 절반(5명)으로 바꾸면
   assert.deepEqual(L.night(L.setPayments(s, 5)).mine, { open: true, label: '카페 A', count: 10, payments: 5, rate: 50, sales: 71120, afterCost: 38340, wage: 16050, profit: 22290 });
   s = L.setPayments(s, 2);
   assert.deepEqual(L.night(s).mine, { open: true, label: '카페 A', count: 10, payments: 2, rate: 20, sales: 28448, afterCost: 15336, wage: 16050, profit: -714 });
@@ -593,10 +636,10 @@ test('night: 보고서 숫자', () => {
   // 약속 12건 x 30% = 3.6명은 반올림해 4명, 방문율은 정수 %
   const odd = L.setPhase(L.pledge(L.addCrowd(pledgeStage(), 'A', 2), 'me', 'A'), 'report');
   assert.deepEqual([L.night(odd).mine.count, L.night(odd).mine.payments, L.night(odd).mine.rate], [12, 4, 33]);
-  // 5인 이상 가게에서 직원이 남으면 50%: 약속 10건이면 5명
+  // 5인 이상 직원도 기본은 30%: 약속 17건이면 반올림해 5명
   let big = L.setMy(L.setPhase(L.create(), 'condition'), { big: true, stayer: 'staff' });
   big = L.setPhase(L.pledge(L.setRole(big, 'guest'), 'me', 'A'), 'report');
-  assert.deepEqual(L.night(big).mine, { open: true, label: '카페 A', count: 10, payments: 5, rate: 50, sales: 71120, afterCost: 38340, wage: 32100, profit: 6240 });
+  assert.deepEqual(L.night(big).mine, { open: true, label: '카페 A', count: 17, payments: 5, rate: 29, sales: 71120, afterCost: 38340, wage: 32100, profit: 6240 });
   // 꺼진 밤: 늦게 열지 않았으니 결제와 인건비는 0
   const dark = L.setPhase(pledgeStage(), 'report');
   n = L.night(dark);
@@ -788,6 +831,49 @@ test('restore: 저장한 상태 전체를 되살리고 틀린 것은 null', () =
   assert.equal(L.restore(Object.assign({}, good, { pledges: evil })), null);
   assert.equal(L.unpack(Object.assign(JSON.parse(JSON.stringify(L.pack(s))), { my: Object.assign(JSON.parse('{"__proto__":{"x":1}}'), good.my) })).my.x, undefined);
   for (const x of [undefined, null, 0, 'x', [], {}]) assert.equal(L.restore(x), null);
+});
+
+test('선택 방문율은 저장·공유에서 유지되고 구버전 누락값만 30%로 보완한다', () => {
+  for (const visitRate of S.VISIT_RATES) {
+    const condition = L.setMy(L.setPhase(L.create(), 'condition'), { visitRate });
+    const pledged = L.pledge(L.setRole(condition, 'guest'), 'me', 'A');
+    const report = L.setPayments(L.setPhase(pledged, 'report'), 2);
+    for (const state of [condition, pledged, report]) {
+      assert.deepEqual(L.restore(JSON.parse(JSON.stringify(state))), state);
+      const shared = L.unpack(JSON.parse(JSON.stringify(L.pack(state))));
+      assert.equal(shared.my.visitRate, visitRate);
+      assert.deepEqual(L.counts(shared), L.counts(state));
+      assert.deepEqual(L.night(shared), L.night(state));
+    }
+  }
+  // 옛 직원 카페: 50%로 제안한 조건과 약속은 저장 당시 값으로 남긴다.
+  for (const people of [1, 2]) {
+    const condition = L.setMy(L.setPhase(L.create(), 'condition'), { big: true, stayer: 'staff', people, visitRate: 0.5 });
+    const pledged = L.pledge(L.setRole(condition, 'guest'), 'me', 'A');
+    for (const state of [condition, pledged, L.setPhase(pledged, 'report'), L.setPayments(L.setPhase(pledged, 'report'), 5)]) {
+      const raw = JSON.parse(JSON.stringify(state));
+      delete raw.my.visitRate;
+      const restored = L.restore(raw);
+      assert.ok(restored);
+      assert.equal(restored.my.visitRate, 0.3);
+      assert.deepEqual(restored.shops, state.shops);
+      assert.deepEqual(restored.pledges, state.pledges);
+      assert.equal(restored.payments, state.payments);
+      const packed = L.pack(state);
+      delete packed.my.visitRate;
+      const shared = L.unpack(packed);
+      assert.equal(shared.my.visitRate, 0.3);
+      assert.deepEqual(L.counts(shared), L.counts(state));
+      assert.deepEqual(L.judge(shared), L.judge(state));
+    }
+  }
+  // 잘못된 명시값을 구버전의 필드 누락으로 읽어 넘기지 않는다.
+  for (const invalid of [null, '0.3', 0.4, 0, 1]) {
+    const state = L.create();
+    state.my.visitRate = invalid;
+    assert.equal(L.restore(state), null);
+    assert.equal(L.unpack(L.pack(state)), null);
+  }
 });
 
 test('adopt: 받은 이름 없는 약속 하나를 내 약속으로', () => {

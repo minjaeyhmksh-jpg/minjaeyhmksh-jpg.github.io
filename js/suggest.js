@@ -11,6 +11,8 @@
   const EXTRA_HOURS = 1.5;
   const VAT = 1.1;
   const FOOD_COST = 0.407;
+  const VISIT_RATES = Object.freeze([0.2, 0.3, 0.5]);
+  const DEFAULT_VISIT_RATE = 0.3;
   const MAX_PLEDGES = 20;
   const TICKET_MIN = 1000;
   const TICKET_MAX = 1000000;
@@ -23,6 +25,7 @@
 
   const validTicket = (n) => isNum(n) && n >= TICKET_MIN && n <= TICKET_MAX;
   const validCost = (n) => isNum(n) && n >= 0 && n <= COST_MAX;
+  const validVisitRate = (n) => VISIT_RATES.includes(n);
 
   // 부가세와 원가를 뺀 결제 1건의 남는 돈. 원가 비율은 백만분율 정수로 바꿔 계산한다
   function leftOf(ticket, costRate) {
@@ -56,8 +59,9 @@
     const wage = wagesOf(people, premium);
     const needMin = ceilDiv(wage.min, left);
     const needMax = ceilDiv(wage.max, left);
-    // 오는 비율은 10분율 정수로 둔다 (0.5 = 5, 0.3 = 3)
-    const rate10 = premium ? 5 : 3;
+    // 오는 비율은 가게 규모·근무자와 무관한 선택값이다. 기본은 모두 30%다.
+    const visitRate = validVisitRate(o.visitRate) ? o.visitRate : DEFAULT_VISIT_RATE;
+    const rate10 = Math.round(visitRate * 10);
     // 한도는 화면에서 다룰 수 있는 수다. 손해를 메우는 데 필요한 수를 자르지 않는다.
     const required = ceilDiv(needMax * 10, rate10);
     const over = required > MAX_PLEDGES;
@@ -68,7 +72,7 @@
       needMin, needMax, visitRate: rate10 / 10, pledges, required, over, shortfall, pledgesAt30 };
   }
 
-  A.suggest = { TRADES, HOURLY_WAGE, EXTRA_HOURS, VAT, FOOD_COST, MAX_PLEDGES,
-    TICKET_MIN, TICKET_MAX, COST_MAX, calc, isTrade, validTicket, validCost };
+  A.suggest = { TRADES, HOURLY_WAGE, EXTRA_HOURS, VAT, FOOD_COST, MAX_PLEDGES, VISIT_RATES, DEFAULT_VISIT_RATE,
+    TICKET_MIN, TICKET_MAX, COST_MAX, calc, isTrade, validTicket, validCost, validVisitRate };
   if (typeof module !== 'undefined') module.exports = A.suggest;
 })(globalThis.Alley = globalThis.Alley || {});

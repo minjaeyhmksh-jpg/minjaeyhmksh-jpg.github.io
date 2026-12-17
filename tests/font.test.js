@@ -8,7 +8,7 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 // tools/build_font.py의 TEXTS와 같은 목록
-const TEXTS = ['index.html', 'js/brand.js', 'js/copy.js', 'js/nights.js', 'js/sources.js', 'js/survey.js', 'js/suggest.js', 'js/alley.js', 'js/ui.js', 'js/main.js', 'js/report.js', 'js/charts.js'];
+const TEXTS = ['index.html', 'js/brand.js', 'js/copy.js', 'js/nights.js', 'js/sources.js', 'js/survey.js', 'js/suggest.js', 'js/alley.js', 'js/live.js', 'js/ui.js', 'js/main.js', 'js/report.js', 'js/charts.js'];
 
 test('글꼴 파일에 빠진 글자가 없다', () => {
   const have = new Set(read('fonts/chars.txt').replace(/\r?\n$/, ''));

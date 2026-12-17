@@ -13,7 +13,7 @@ const read = (f) => {
   const t = fs.readFileSync(path.join(ROOT, f), 'utf8');
   return f.endsWith('.js') ? t.replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ .*$/gm, '') : t;
 };
-const SCREEN = ['index.html', 'js/copy.js', 'js/alley.js', 'js/suggest.js', 'js/sources.js', 'js/survey.js', 'js/ui.js', 'js/report.js', 'js/charts.js', 'js/scene.js'];
+const SCREEN = ['index.html', 'js/copy.js', 'js/alley.js', 'js/suggest.js', 'js/sources.js', 'js/survey.js', 'js/live.js', 'js/ui.js', 'js/report.js', 'js/charts.js', 'js/scene.js'];
 
 test('쓰지 않기로 한 말이 화면 코드와 문구에 없다', () => {
   // 처음이라는 자랑, 정해지지 않은 협력, 사람을 흩어 놓는다는 말, 어려운 말

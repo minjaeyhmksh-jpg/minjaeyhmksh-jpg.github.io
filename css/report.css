@@ -584,3 +584,53 @@
 .rp-extend { white-space: pre-line; color: var(--navy); font-size: var(--fs-14); font-weight: 500; padding: 12px 14px; border-left: 3px solid var(--light); margin-top: 6px; line-height: 1.65; font-variant-numeric: tabular-nums; background: var(--canvas); }
 .rp-table th, .rp-table td { overflow-wrap: anywhere; }
 @media (max-width: 480px) { .rp-table th, .rp-table td { padding-inline: 3px; white-space: normal; } }
+
+/* 가게 보고서와 운영 제안: 같은 출처를 읽되 가정과 기록은 별도 카드로 둔다. */
+.rp-tabs { display: grid; grid-template-columns: 1.25fr 1fr; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--canvas); }
+.rp-tab { min-height: 48px; border: 0; border-radius: calc(var(--r-ctl) - 3px); background: transparent; padding: 10px 8px; color: var(--ink-2); font: 500 var(--fs-14)/1.4 var(--font); cursor: pointer; word-break: keep-all; }
+.rp-tab[aria-selected="true"] { background: var(--navy); color: var(--paper); font-weight: 600; }
+.rp-tab-panel { display: grid; gap: var(--s-4); min-width: 0; }
+.rp-tab-panel[hidden] { display: none; }
+.rp-scenario { grid-column: 1 / -1; display: grid; gap: var(--s-3); padding: var(--s-4); background: var(--paper); border: 1px solid var(--line); border-radius: var(--r-ctl); }
+.rp-scenario > .rp-tag { justify-self: start; }
+.rp-range-head { display: flex; gap: var(--s-3); align-items: baseline; justify-content: space-between; }
+.rp-range-label { color: var(--ink-2); font-size: var(--fs-14); }
+.rp-range-value { flex: none; font-size: var(--fs-20); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--navy); }
+.rp-range { width: 100%; min-width: 0; height: 34px; margin: 0; accent-color: var(--navy); cursor: pointer; touch-action: pan-y; }
+.rp-range:focus-visible { outline: 2px solid var(--navy); outline-offset: 4px; border-radius: 4px; }
+.rp-range-ends { display: flex; justify-content: space-between; color: var(--ink-2); font-size: var(--fs-12); margin-top: -12px; }
+.rp-scenario-values { display: grid; gap: var(--s-2); }
+.rp-scenario-values .rp-result { border: 0; padding-top: 0; }
+.rp-next { padding: var(--s-3); border-left: 3px solid var(--light); background: var(--canvas); font-size: var(--fs-14); font-weight: 500; }
+.rp-controls { display: grid; gap: var(--s-4); }
+.rp-control { min-width: 0; display: grid; gap: var(--s-1); }
+.rp-control .rp-range-value { font-size: var(--fs-16); }
+.rp-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); }
+.rp-kpi { display: grid; align-content: start; gap: var(--s-2); padding: var(--s-4); background: var(--canvas); border-radius: var(--r-ctl); }
+.rp-kpi dt { color: var(--ink-2); font-size: var(--fs-12); }
+.rp-kpi dd { color: var(--navy); font-size: var(--fs-20); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.25; letter-spacing: var(--track-head); }
+.rp-kpi .rp-note { font-size: var(--fs-12); }
+.rp-contact .rp-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.rp-contact .rp-kpi { padding: var(--s-3); }
+.rp-quote { margin: 0; border-left: 3px solid var(--light); padding-left: var(--s-3); color: var(--ink-2); }
+.rp-gates { display: grid; gap: var(--s-2); }
+.rp-gates li { display: flex; justify-content: space-between; flex-wrap: wrap; gap: var(--s-2); padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-ctl); font-size: var(--fs-14); }
+.rp-gates strong { color: #912b23; font-weight: 500; }
+.rp-gates .is-met strong { color: var(--navy); }
+.rp-decision { padding: var(--s-4); border-left: 3px solid #912b23; background: var(--canvas); color: var(--ink); font-weight: 600; }
+.rp-decision.is-met { border-color: var(--light); }
+.rp-partners { display: grid; gap: var(--s-3); }
+.rp-partner { display: grid; align-content: start; gap: var(--s-2); border: 1px solid var(--line); border-radius: var(--r-ctl); padding: var(--s-4); }
+.rp-partner .rp-text { font-size: var(--fs-14); }
+.rp-roadmap { display: grid; list-style: none; gap: var(--s-4); padding: 0; margin: 0; }
+.rp-roadmap li { display: grid; gap: var(--s-2); padding-left: var(--s-4); border-left: 3px solid var(--light); }
+.rp-roadmap .rp-text { font-size: var(--fs-14); }
+@container rp (min-width: 560px) {
+  .rp-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rp-kpi dd { font-size: var(--fs-28); }
+  .rp-partners { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (forced-colors: active) {
+  .rp-tab[aria-selected="true"] { outline: 2px solid Highlight; }
+  .rp-range { forced-color-adjust: auto; }
+}
