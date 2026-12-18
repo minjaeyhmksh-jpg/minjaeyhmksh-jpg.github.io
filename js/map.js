@@ -162,6 +162,19 @@
       return true;
     });
   }
+  // ---------- 범위를 화면 밖으로 당길 때 (브라우저 없이 시험할 수 있는 순수 함수) ----------
+  // 범위의 가장자리를 가려지지 않은 자리(V) 밖으로 당기면 지도가 가운데를 두고 저절로 작아진다. 그 빠르기(1초에 줄이는 배율의 로그).
+  // d: 가운데에서 손까지(px), f: 가운데를 둘러 V에 들어가는 가장 큰 원의 반지름에서 맞출 때의 여백 18px을 뺀 것,
+  // e: 손에서 V의 가장 가까운 변까지(px, 변 위나 밖이면 0 이하), from: 누른 자리의 d.
+  // f 안에서는 0이다. 누른 채 가만히 있거나 안으로 당기면 시작하지 않는다: f와 누른 자리 가운데 먼 쪽에서 6px 넘게 밖으로 당겨야 한다.
+  // 한번 시작하면 부르는 쪽이 from을 0으로 넘겨 그 뒤로는 f에서 잰다.
+  // 멀리 당길수록 빠르고, 손이 V의 변에서 8px 안이거나 밖이면 가장 빠르다
+  const PULL = Object.freeze({ top: 1.1, dead: 6, reach: 0.35, near: 40, ramp: 32 });
+  function pullSpeed(d, f, e, from) {
+    if (!(f > 0) || !(d > Math.max(f, from || 0) + PULL.dead)) return 0;
+    return PULL.top * Math.max(clamp((d - f - PULL.dead) / (PULL.reach * f), 0, 1), clamp((PULL.near - e) / PULL.ramp, 0, 1));
+  }
+
   // 이름표 판과 땅 점이 있는 자리에는 길 이름을 쓰지 않는다(이름표가 이긴다). boxes: [{x0,y0,x1,y1}]
   function labelFree(box, boxes, pad) { return !boxes.some((b) => hits(box, b, pad || 0)); }
 
@@ -231,7 +244,7 @@
     let data = null;
     let cam = { x: 0, y: 0, s: 1 };
     let limits = { lo: 0.1, hi: 5, box: null };
-    let ring = null;        // 범위 원 { x, y, r, edit, label }. edit이면 눌러서 옮기고 가장자리를 끌어서 바꿀 수 있다
+    let ring = null;        // 범위 원 { x, y, r, edit, label, max }. edit이면 눌러서 옮기고 가장자리를 끌어서 바꿀 수 있다. max는 가장 큰 범위(m)
     let blocks = [];        // 이름표가 피할 자리(px): 지도 단추, 알약
     let glow = [];          // 문 연 가게 자리 [{x, y}]
     let route = null;       // 가게까지의 선 (js/way.js)
@@ -429,6 +442,7 @@
     function frame(now) {
       raf = 0;
       if (!W || !H || document.hidden) return;
+      if (pull && edging && holding && ring) tug(now);
       if (fly) {
         const t = clamp((now - fly.t0) / fly.ms, 0, 1);
         const e = ease(t);
@@ -466,8 +480,9 @@
       const y0 = shot ? c.y + (shot.y - cam.y) * cam.s - shot.oy * k : 0;
       const covers = shot && x0 <= 0 && y0 <= 0 && x0 + shot.w * k >= W && y0 + shot.h * k >= H;
       const still = !fly && !holding;
-      // 움직이는 동안에는 그려 둔 바탕을 옮긴다. 멈췄거나 바탕이 모자라거나 크기가 많이 달라졌을 때만 다시 그린다
-      if (fresh && (!shot || (still && (k !== 1 || !covers)) || (!covers && k >= 1) || k > 1.9 || k < 0.55)) {
+      // 움직이는 동안에는 그려 둔 바탕을 옮긴다. 멈췄거나 바탕이 모자라거나 크기가 많이 달라졌을 때만 다시 그린다.
+      // 범위를 당겨 지도가 저절로 작아지는 동안에는 바탕이 모자라면 바로 다시 그린다(가장자리가 비지 않게)
+      if (fresh && (!shot || (still && (k !== 1 || !covers)) || (!covers && (k >= 1 || (pull && pull.v > 0))) || k > 1.9 || k < 0.55)) {
         drawBase();
         paint(1, c.x - shot.ox, c.y - shot.oy, now, alpha);
       } else if (shot) paint(k, x0, y0, now, alpha);
@@ -499,7 +514,7 @@
     function over() {
       if (!ring) { host.mapRing = null; if (!plate.hidden) plate.hidden = true; return; }
       const [px, py] = toPx(ring.x, ring.y);
-      const r = ring.r * cam.s;
+      const r = shown() * cam.s;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.strokeStyle = sky.ring;
       ctx.lineWidth = 1.5;
@@ -535,7 +550,7 @@
       }
       if (plate.hidden === show) plate.hidden = !show;
       // 시험 도구가 읽는다(범위 원과 손잡이의 자리, px)
-      host.mapRing = { x: px, y: py, r, edit: !!ring.edit };
+      host.mapRing = { x: px, y: py, r, edit: !!ring.edit, s: cam.s };
     }
     // 이름표가 설 자리(layout이 정한다). 판과 기둥과 땅 점의 크기는 발표장의 큰 화면에서 1.5배다
     const big = () => W >= 1700 && window.innerHeight >= 880;
@@ -801,12 +816,79 @@
       fly = null;
       ask();
     }
+    // 범위를 V 밖으로 당기는 동안 장면마다: 지도가 범위의 가운데를 두고 작아지고, 범위는 손까지의 거리를 따른다(손이 가만히 있어도).
+    // 빠르기는 150ms쯤에 걸쳐 오르고 내린다. 가장 큰 범위가 V에 여백까지 들어오는 크기에 다가가면 천천히 멈춘다
+    function tug(now) {
+      const dt = pull.t ? Math.min(50, now - pull.t) / 1000 : 0;
+      pull.t = now;
+      const at = spread();
+      const r = reach(at);
+      const v = r.v;
+      const e = Math.min(at.x - v.x0, v.x1 - at.x, at.y - v.y0, v.y1 - at.y);
+      // 누른 자리에서 밖으로 당긴 것이 확인되면 그 뒤로는 F에서 잰다(F 안으로 돌아와야 선다)
+      if (pull.from && pullSpeed(r.d, r.f, e, pull.from) > 0) pull.from = 0;
+      const floor = ring.max > 0 && r.f > 0 ? r.f / ring.max : 0;
+      // 바닥(floor)까지 남은 몫. 가까워지면 빠르기를 줄여 부드럽게 선다
+      const room = floor ? Math.max(0, Math.log(cam.s / floor)) : Infinity;
+      const want = room < 0.003 ? 0 : Math.min(pullSpeed(r.d, r.f, e, pull.from), room / 0.12);
+      // 멈출 때는 다음에 다시 당길 때 첫 장면부터 천천히 오르게 시각도 비운다
+      const stop = () => { pull.v = 0; pull.t = 0; };
+      if (!want && pull.v < 0.01) { stop(); return; }
+      if (!dt) { ask(); return; }
+      pull.v += (want - pull.v) * (1 - Math.exp(-dt / 0.05));
+      const s = cam.s;
+      if (cam.s > floor) zoom(Math.max(Math.exp(-pull.v * dt), floor / cam.s), r.cx, r.cy);
+      // 지도의 끝(bound)에 닿아 더 작아지지 않으면 선다
+      if (cam.s === s) { stop(); return; }
+      // 휠과 같은 규칙: 작아지는 동안에는 이름표가 자리를 바꾸지 않고, 멈추면 한 번 다시 본다
+      wheeled = performance.now();
+      clearTimeout(settle);
+      settle = setTimeout(ask, 240);
+      // 지도가 1% 넘게 작아지면 그 뒤로는 원을 손 밑에 그린다(follow)
+      if (cam.s < pull.s * 0.99) pull.auto = true;
+      follow(at, false);
+      ask();
+    }
+    // 가려지지 않은 자리 V, 범위의 가운데 C(px), 손까지의 거리 d, F(C를 둘러 V에 들어가는 가장 큰 원의 반지름에서 여백 18px을 뺀 것)
+    function reach(at) {
+      const v = { x0: pad.left, y0: pad.top, x1: W - pad.right, y1: H - pad.bottom };
+      const [cx, cy] = centrePx();
+      return { v, cx, cy, d: Math.hypot(at.x - cx, at.y - cy), f: Math.min(cx - v.x0, v.x1 - cx, cy - v.y0, v.y1 - cy) - 18 };
+    }
+    // 손까지의 거리를 범위로 알린다. 지도가 저절로 작아진 뒤로는(pull.auto) 원을 단위에 맞추지 않고 손 밑에 그리고(loose, 가장 큰 범위까지),
+    // 손이 F 밖에 있는 동안에는 범위를 단위의 위쪽으로 맞춘다(up). 그래야 원이 손을 떠나 튀지 않고, 놓은 뒤에 맞출 때 지도가 되돌아 커지지 않는다
+    function follow(at, every) {
+      const r = reach(at);
+      const m = r.d / cam.s;
+      if (pull.auto) loose = ring.max > 0 ? Math.min(m, ring.max) : m;
+      const up = pull.auto && r.d > r.f;
+      if (every || up !== pull.up || Math.abs(m - pull.m) >= 1) { pull.m = m; pull.up = up; on.radius(m, up); }
+    }
+    // 손을 떼면 손 밑에 그리던 원이 맞춘 범위로 돌아간다. 손을 뗀 뒤에 맞추는 카메라(radiusEnd, 320ms)와 같은 시간에 같은 곡선으로
+    function letGo() {
+      if (loose === null) return;
+      glide = reduced ? null : { from: loose, t0: performance.now() };
+      loose = null;
+      ask();
+    }
+    // 그릴 범위(m)
+    function shown() {
+      if (loose !== null) return loose;
+      if (!glide) return ring.r;
+      const t = clamp((performance.now() - glide.t0) / 320, 0, 1);
+      if (t >= 1) { glide = null; return ring.r; }
+      ask();
+      return glide.from + (ring.r - glide.from) * ease(t);
+    }
 
     // ---------- 손가락, 마우스, 키보드 ----------
     const touch = new Map();
     let drag = null;
     let moved = 0;
     let edging = false;
+    let pull = null;        // 범위를 당기는 동안 { v 지금 빠르기, t 앞 장면의 시각, from 누른 자리의 거리(px, 밖으로 당기면 0), m 마지막으로 알린 범위(m), up 올려 맞추는지, s 누를 때의 배율, auto 지도가 저절로 작아졌는지 }
+    let loose = null;       // 지도가 저절로 작아진 뒤 손 밑에 그리는 범위(m). 단위에 맞추지 않는다
+    let glide = null;       // 손을 뗀 뒤 loose에서 맞춘 범위로 돌아가는 동안 { from, t0 }
     // 원의 가장자리를 잡았는지. 마우스는 가장자리 어디나, 손가락은 손잡이만. 원이 아주 작으면 안쪽은 지도를 끄는 자리로 남긴다
     function onEdge(e) {
       if (!ring || !ring.edit || touch.size !== 1) return false;
@@ -824,7 +906,14 @@
       if (touch.size === 1) moved = 0;
       drag = null;
       fly = null;
+      letGo();
       edging = onEdge(e);
+      pull = null;
+      if (edging) {
+        const b = host.getBoundingClientRect();
+        const [px, py] = centrePx();
+        pull = { v: 0, t: 0, from: Math.hypot(e.clientX - b.left - px, e.clientY - b.top - py), m: 0, up: false, s: cam.s, auto: false };
+      }
     }
     function spread() {
       const p = [...touch.values()];
@@ -848,8 +937,9 @@
         if (!edging) on.moved();
       }
       if (edging) {
-        const [px, py] = centrePx();
-        on.radius(Math.hypot(now.x - px, now.y - py) / cam.s);
+        if (pull) follow(now, true);
+        // 손이 V 밖으로 나가면 다음 장면부터 지도가 저절로 작아진다(tug)
+        ask();
         return;
       }
       cam = bound({ x: cam.x - (now.x - before.x) / cam.s, y: cam.y - (now.y - before.y) / cam.s, s: cam.s });
@@ -859,6 +949,8 @@
     function up(e) {
       if (!touch.delete(e.pointerId)) return;
       drag = null;
+      pull = null;
+      letGo();
       if (touch.size) return;
       if (holding) {
         holding = false;
@@ -1020,6 +1112,6 @@
     return out;
   }
 
-  A.map = { mount, layout, holds, geometry, labelFree, touchAreas, TAP, LINES, lineOf, SIDES: SIDE_NAMES, CREDIT: '© OpenStreetMap contributors' };
+  A.map = { mount, layout, holds, geometry, labelFree, touchAreas, pullSpeed, PULL, TAP, LINES, lineOf, SIDES: SIDE_NAMES, CREDIT: '© OpenStreetMap contributors' };
   if (typeof module !== 'undefined') module.exports = A.map;
 })(globalThis.Alley = globalThis.Alley || {});

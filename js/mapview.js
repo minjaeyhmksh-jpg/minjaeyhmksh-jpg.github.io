@@ -47,7 +47,8 @@
     const pins = new Map();
     const map = A.map.mount(host, {
       center(x, y) { on.onCenter(x, y); },
-      radius(m) { on.onRadius(m); },
+      // up: 지도가 저절로 작아지는 동안에는 단위의 위쪽으로 맞춘다(js/map.js follow)
+      radius(m, up) { on.onRadius(m, up); },
       radiusEnd() { if (state) frame('edit', 320); },
       // 이름표와 배지의 자리가 정해질 때마다 광고 칩을 다시 잰다(자리가 늦게 정해져도 칩이 배지와 겹치지 않게)
       laid() { if (state) chips(); },
@@ -261,7 +262,8 @@
       place();
       // 넓은 화면에서는 원 위의 작은 판에 범위와 걷는 시간을 쓴다(휴대폰에서는 범위 단추에 있다)
       const label = !small() && ['intro', 'condition', 'pledge'].indexOf(s.phase) >= 0 ? T().place.radius(p.r) + ' · ' + T().place.walk(P().minutes(p.r)) : '';
-      map.ring(kind === 'start' ? null : { x: p.cx, y: p.cy, r: p.r, edit: kind === 'edit', label });
+      // max: 가장 큰 범위(m). 가장자리를 화면 밖으로 당겨 지도가 저절로 작아질 때 이 범위가 화면에 들어오는 데서 멈춘다
+      map.ring(kind === 'start' ? null : { x: p.cx, y: p.cy, r: p.r, edit: kind === 'edit', label, max: P().maxRadius(P().bounds(mapData())) });
       centreLook(p.cx, p.cy);
       map.here(kind === 'edit' || kind === 'shops' ? centre : null);
       const ids = [];

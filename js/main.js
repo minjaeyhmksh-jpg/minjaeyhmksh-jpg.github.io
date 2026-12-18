@@ -93,7 +93,7 @@
   // ---------- 지도 ----------
   function mountMap(hostEl) {
     if (!A.mapview || !A.map || typeof A.mapview.mount !== 'function') return null;
-    try { return A.mapview.mount(hostEl, { onShop, onCenter: (x, y) => act.center(x, y), onRadius: (m) => act.edge(m), onStray() { view.strayed = true; render(); } }); } catch (e) { return null; }
+    try { return A.mapview.mount(hostEl, { onShop, onCenter: (x, y) => act.center(x, y), onRadius: (m, up) => act.edge(m, up), onStray() { view.strayed = true; render(); } }); } catch (e) { return null; }
   }
   // 손님이 모이는 동안 패널의 숫자만 다시 그린다
   function tick() {
@@ -633,7 +633,8 @@
     },
     bigger: () => setPlace(state.place.cx, state.place.cy, A.place.bigger(state.place.r, view.step, bounds())),
     smaller: () => setPlace(state.place.cx, state.place.cy, A.place.smaller(state.place.r, view.step)),
-    edge: (m) => setPlace(state.place.cx, state.place.cy, A.place.snapRadius(m, view.step, bounds())),
+    // up: 가장자리를 화면 밖으로 당겨 지도가 저절로 작아지는 동안에는 단위의 위쪽으로 맞춘다(놓은 뒤에 지도가 되돌아 커지지 않게)
+    edge: (m, up) => setPlace(state.place.cx, state.place.cy, A.place.snapRadius(up ? Math.ceil(m / view.step - 1e-6) * view.step : m, view.step, bounds())),
     widen: () => setPlace(state.place.cx, state.place.cy, A.place.DEFAULT.r),
     // 손님 첫 화면의 찾기: 적는 대로 목록과 지도를 다시 그린다
     search(word) {
