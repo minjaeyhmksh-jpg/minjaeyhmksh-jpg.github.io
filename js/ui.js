@@ -428,9 +428,10 @@
     let cur = state;
     let lastBasis = '';
     let wasOwn = state.my.trade + state.my.own;
-    if (A.noshow && A.noshow.condition) A.noshow.condition(el, fit, () => mineOf(cur).id);
+    const deposit = A.noshow && A.noshow.condition && A.noshow.condition(el, fit, () => mineOf(cur).id, () => mineOf(cur));
     function update(st) {
       cur = st;
+      if (deposit) deposit.sync();
       const my = st.my;
       const mine = mineOf(st);
       const r = S().calc(my);

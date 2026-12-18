@@ -146,3 +146,9 @@
 @media (forced-colors: active) {
   .ns-tag, .ns-num, .ns-said { border-color: CanvasText; }
 }
+
+.ns-pilot:not([hidden]) { display:grid; gap:var(--s-2); min-width:0; padding-block:var(--s-3); border-block:1px solid var(--hair); }
+.ns-pilot, .ns-sheet .ns-group { font-size:var(--fs-14); line-height:1.5; word-break:keep-all; }
+.ns-pilot .opt { min-height:44px; }
+.ns-advice { white-space:normal; margin-top:var(--s-1); word-break:keep-all; }
+.ns-deposit .ns-pilot { grid-column:1/-1; }

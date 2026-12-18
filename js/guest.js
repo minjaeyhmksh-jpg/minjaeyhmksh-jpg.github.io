@@ -3,7 +3,7 @@
 (function (A) {
   const T = () => A.copy;
 
-  const rowsOf = (st, view) => A.alley.recommend(st, view.visitor, view.counts || undefined);
+  const rowsOf = (st, view) => A.alley.recommend(st, view.visitor, view.counts || undefined).map(x => x.mine ? { ...x, k: st.shops.find(s => s.id === x.id).k } : x);
   // 찾는 말이 있으면 맞는 가게만, 후기가 많고 별점이 높은 순서로(A.search.rank). 없으면 null
   const wordOf = (view) => (A.search && view && view.canPlace ? A.search.clean(view.word) : '');
   const found = (rows, view) => (wordOf(view) ? A.search.rank(A.search.entries(rows), wordOf(view)) : null);

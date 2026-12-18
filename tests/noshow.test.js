@@ -12,7 +12,7 @@ const C = A.copy.noshow;
 const ROOT = path.join(__dirname, '..');
 
 test('규칙 창의 말은 A16 그대로다', () => {
-  assert.equal(C.title, '노쇼를 이렇게 막아요');
+  assert.equal(C.title, '할인과 예약 규칙');
   assert.deepEqual(C.groups.map((g) => g.title), ['한 사람이 안 올 때', '여럿이 한꺼번에 안 올 때']);
   assert.equal(C.groups[0].lines.length, 4);
   assert.equal(C.groups[1].lines.length, 5);
@@ -83,4 +83,21 @@ test('처음부터(발표의 1 키 포함)는 예약금과 안 온 것으로 해
   const main = fs.readFileSync(path.join(ROOT, 'js/main.js'), 'utf8');
   const body = main.slice(main.indexOf('function restart('), main.indexOf('state = newNight();', main.indexOf('function restart(')));
   assert.match(body, /A\.noshow\.reset\(\)/);
+});
+
+test('Cafe A only, no charge, separate discounts', () => {
+  const a = {id:'A',trade:'cafe'};
+  N.reset();
+  assert.equal(N.pilot(a), false);
+  N.setDeposit('A',2000);
+  assert.equal(N.pilot(a), false);
+  N.setDeposit('A',3000);
+  N.setDeposit('B',3000);
+  assert.equal(N.pilot(a), true);
+  assert.equal(N.pilot({...a,id:'B'}), false);
+  assert.equal(N.pilot({...a,trade:'goods'}), false);
+  assert.deepEqual(N.quote(500), {less:3500,bill:15500,total:18500});
+  assert.deepEqual(N.quote(1000), {less:4000,bill:15000,total:18000});
+  assert.throws(()=>N.quote(2000));
+  N.reset();
 });

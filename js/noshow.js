@@ -31,6 +31,31 @@
   const staging = () => !!(A.present && typeof location !== 'undefined' && A.present.on(location.search));
   const reduce = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  const pilot = (s) => !!s && s.id === 'A' && s.trade === 'cafe' && depositOf(s.id) === 3000;
+  function quote(off) {
+    if (off !== 500 && off !== 1000) throw new RangeError();
+    return { less: 3000 + off, bill: 16000 - off, total: 19000 - off };
+  }
+  function preview() {
+    const { h, radios, setText } = A.dom;
+    const n = N();
+    const sum = h('strong', { class: 'num', role: 'status' });
+    const less = h('p', { class: 'fine' });
+    const options = radios({kind: 'seg seg-fill', label: n.comparison,
+      options: [500,1000].map((value,i) => ({value,text:n.choices[i]})), onChange: select});
+    function select(v) {
+      const q = quote(v);
+      options.set(v);
+      setText(sum, n.summary(n.won(q.bill), n.won(q.total)));
+      setText(less, n.less(n.won(q.less)));
+    }
+    select(500);
+    return { reset: () => select(500), el: h('section', {class:'ns-pilot'},
+      h('h3',{class:'ns-group-title',text:n.pilot}), h('p',{text:n.price}),
+      h('p',{class:'fine',text:n.comparison}), options.el, sum, less,
+      h('p',{text:n.terms}), h('p',{class:'fine',text:n.other})) };
+  }
+
   // 규칙 창: 한 번만 만든다
   let sheet = null;
   function buildSheet() {
@@ -38,12 +63,13 @@
     const n = N();
     const id = nid('noshow');
     const close = h('button', { type: 'button', class: 'btn-text', 'data-k': 'noshow-close' }, n.close);
+    const sample = preview();
     const groups = n.groups.map((g, i) => h('section', { class: 'ns-group', 'aria-labelledby': id + '-g' + i },
       h('h3', { class: 'ns-group-title', id: id + '-g' + i }, h('span', { class: 'ns-num num', 'aria-hidden': 'true', text: String(i + 1) }), h('span', { text: g.title })),
       h('ul', { class: 'ns-lines' }, g.lines.map((t) => h('li', { class: 'ns-line', text: t })))));
     const el = h('dialog', { class: 'sheet ns-sheet', 'aria-labelledby': id },
       h('div', { class: 'sheet-head' }, h('h2', { class: 'h2', id, text: n.title }), close),
-      h('div', { class: 'sheet-body' }, groups, h('p', { class: 'fine ns-foot', text: n.foot })));
+      h('div', { class: 'sheet-body' }, sample.el, h('section',{class:'ns-group'}, h('p',{text:n.example}), h('p',{text:n.check})), groups, h('p', { class: 'fine ns-foot', text: n.foot })));
     let back = null;
     let leaving = false;
     const done = () => {
@@ -65,6 +91,7 @@
       open(opener) {
         if (el.open) return;
         back = opener || document.activeElement;
+        sample.reset();
         A.dom.raise(el);
         const body = el.querySelector('.sheet-body');
         if (body) body.scrollTop = 0;
@@ -120,7 +147,7 @@
       won = s ? depositOf(s.id) : 0;
       if (won) {
         setText(d.mainBtn, goText(b.main.text, won));
-        put(d.note, noteText(b.note, won));
+        put(d.note, pilot(s) ? N().paid : noteText(b.note, won));
       }
     }
     // 예약금의 한 줄은 무료라는 한 줄보다 길다. 좁은 휴대폰에서 잘리지 않고 두 줄로 내려가게 한다 (css/noshow.css)
@@ -135,6 +162,15 @@
   // ---------- 손님: 목록의 한 줄 (guest.js row.fill에서 부른다) ----------
   function row(el, x) {
     if (!el || !x || !A.dom) return;
+    let advice = el.querySelector('.ns-advice');
+    const tips = [];
+    if (pilot(x)) tips.push(N().selected);
+    if (x.mine && x.count === 1 && x.m > 1) tips.push(N().firstGuest(x.m, x.k || 4));
+    if (tips.length && !advice) {
+      advice = A.dom.h('p', {class:'fine ns-advice'});
+      el.querySelector('.row-main').appendChild(advice);
+    }
+    if (advice) { advice.hidden = !tips.length; A.dom.setText(advice,tips.join(' ')); }
     let t = el.querySelector('.ns-tag');
     const won = depositOf(x.id);
     if (!won) { if (t) t.hidden = true; return; }
@@ -149,25 +185,33 @@
 
   // ---------- 사장님: 16시 조건 (ui.js buildCondition에서 부른다) ----------
   // el: 조건 화면, before: 이 앞에 넣는다, shopId(): 지금 내 가게의 id
-  function condition(el, before, shopId) {
+  function condition(el, before, shopId, shop) {
     if (!el || !A.dom) return null;
     const { h, nid, radios } = A.dom;
     const n = N();
     const id = nid('deposit');
     const pick = radios({ kind: 'seg seg-fill', labelledby: id,
       options: n.amounts.map((v) => ({ value: v, text: n.won(v) })),
-      onChange: (v) => { if (setDeposit(shopId(), v)) pick.set(v); } });
+      onChange: (v) => { if (setDeposit(shopId(), v)) sync(); } });
     pick.el.setAttribute('data-k', 'deposit');
     pick.el.setAttribute('aria-describedby', id + '-help');
     const help = h('p', { class: 'fine ns-help', id: id + '-help', text: n.depositHelp });
+    const sample = preview();
     const box = h('div', { class: 'choice ns-deposit' }, h('span', { class: 'choice-label', id, text: n.deposit }), h('div', { class: 'choice-ctl' }, pick.el), help,
-      rulesButton('ns-owner-open'));
+      sample.el, rulesButton('ns-owner-open'));
     if (before && before.parentNode === el) el.insertBefore(box, before); else el.appendChild(box);
-    const sync = () => pick.set(depositOf(shopId()));
+    const sync = () => {
+      const s = shop();
+      pick.set(depositOf(shopId()));
+      sample.el.hidden = !pilot(s);
+      help.hidden = !sample.el.hidden;
+      A.dom.setText(help, s.id === 'A' && s.trade === 'cafe' ? n.hint : n.depositHelp);
+      if (sample.el.hidden) sample.reset();
+    };
     sync();
     return { el: box, sync };
   }
 
-  A.noshow = { setDeposit, depositOf, goText, noteText, nextTry, tryLine, reset, openRules, bar, row, condition };
+  A.noshow = { quote, pilot, setDeposit, depositOf, goText, noteText, nextTry, tryLine, reset, openRules, bar, row, condition };
   if (typeof module !== 'undefined') module.exports = A.noshow;
 })(globalThis.Alley = globalThis.Alley || {});
