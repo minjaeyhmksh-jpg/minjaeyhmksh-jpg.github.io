@@ -235,3 +235,5 @@
 @media (max-width: 599.98px) {
   .app[data-phase="report"] .pin-shop.is-dot .pin-foot { width: 10px; height: 10px; margin: -5px 0 0 -5px; }
 }
+
+.pin-shop.is-dot:not(.is-bare) > .pin-glyph { translate:var(--sign-x,0) var(--sign-y,0); pointer-events:auto; }

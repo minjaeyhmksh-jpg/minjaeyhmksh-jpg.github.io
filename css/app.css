@@ -1147,3 +1147,59 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action
 
 /* 제목은 새 화면을 읽어 주려고 초점을 받을 뿐 누르는 것이 아니다 */
 h1[tabindex="-1"]:focus-visible, h2[tabindex="-1"]:focus-visible { outline: none; }
+
+/* 관객이 자기 기기에서 체험하는 주소. 여럿이 쓰는 방과 구분한다. */
+.top .top-demo {
+  padding: 0 11px; gap: 6px; color: #55370d; background: #fff3d7;
+  border-radius: 12px; font-weight: 650; white-space: nowrap;
+}
+.top .top-demo:hover { color: #49320e; background: #ffe8ae; }
+.top-together-short { display: none; }
+#demo-reader {
+  position: fixed; inset: 0; z-index: 99; margin: auto; border: 0; padding: 0;
+  width: min(440px, 100vw - 24px); max-width: none;
+  max-height: calc(100vh - 24px); max-height: calc(var(--dvh) * 100 - 24px);
+  color: #1d1d1f; background: white; border-radius: 26px; overflow: auto;
+  box-shadow: 0 14px 56px #1015264d; overscroll-behavior: contain;
+}
+#demo-reader::backdrop { background: rgba(13,17,24,.64); }
+.demo-panel { padding: 28px 22px 14px; text-align: center; position: relative; }
+.demo-close {
+  position: absolute; top: 10px; right: 10px; width: 44px; height: 44px;
+  padding: 0; display: grid; place-items: center; color: #202022;
+  background: #f3f3f5; border-radius: 50%; border: 0; cursor: pointer;
+}
+.demo-close:hover { background: #e8e8ea; }
+.demo-tile { width: min(100%, 52vh, 324px); margin: 2px auto 0; }
+.demo-tile svg { display: block; width: 100%; height: auto; }
+#demo-title { color: #1d1d1f; font-size: clamp(20px, 4.6vw, 24px); letter-spacing: -.04em; line-height: 1.4; font-weight: 700; margin: 4px 0; }
+#demo-help { font-size: 15px; line-height: 1.5; color: #55555b; margin: 4px 0; word-break: keep-all; }
+.demo-link { display: block; font-size: 14px; color: #63430f; overflow-wrap: anywhere; padding: 9px 0 16px; text-decoration: underline; text-underline-offset: 3px; }
+.demo-copy { background: #1d1d1f; border: 0; color: #fff; font-size: 16px; font-weight: 620; border-radius: 14px; width: 100%; min-height: 48px; cursor: pointer; }
+.demo-copy:hover { background: #303034; }
+.demo-message { display: block; min-height: 19px; font-size: 13px; line-height: 1.4; color: #515158; margin-top: 6px; }
+#demo-reader :focus-visible, .top .top-demo:focus-visible { outline: 3px solid #81590f; outline-offset: 1px; }
+@media (max-width: 720px) {
+  .top .top-demo { padding: 0 8px; min-height: 36px; gap: 4px; font-size: 14px; }
+  .top-together-long { display: none; }
+  .top-together-short { display: inline; }
+  .top-tools { gap: 2px; }
+}
+@media (max-width: 500px) {
+  .demo-prefix { display: none; }
+  .top .top-demo { padding: 0 7px; }
+  .demo-panel { padding: 40px 16px 9px; }
+}
+@media (max-width: 365px) {
+  .top .top-demo svg { display: none; }
+  .top .top-tools .top-btn { padding: 0 4px; font-size: 13px; }
+  .top-tools .seg { margin-left: 2px; }
+  .top { column-gap: 4px; }
+}
+@media (orientation: landscape) and (max-height: 620px) and (min-width: 530px) {
+  #demo-reader { width: min(690px,100vw - 24px); }
+  .demo-panel { display: grid; grid-template-columns: min(44%, 100vh - 70px) 1fr; align-items: center; gap: 14px; padding: 18px; }
+  .demo-tile { width: 100%; }
+  .demo-body { padding: 32px 0 0; }
+  #demo-title { font-size: 21px; }
+}

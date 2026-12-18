@@ -991,6 +991,58 @@
     play: buildPlay, result: buildResult, other: (a) => A.effect.screen(a), report: buildReport
   };
 
+  // Always share the canonical individual experience. Room identifiers, presenter and local state never leave the tab.
+  function audienceButton(H) {
+    const base = (A.roomConfig && A.roomConfig.publicBase) ||
+      (document.querySelector('meta[property="og:url"]') || {}).content;
+    const code = sv('svg', { width: 17, height: 17, viewBox: '0 0 20 20', fill: 'currentColor', 'aria-hidden': 'true' },
+      sv('path', { d: 'M1 1h8v8H1zM3 3v4h4V3zM11 1h8v8h-8zM13 3v4h4V3zM1 11h8v8H1zM3 13v4h4v-4z', 'fill-rule': 'evenodd' }),
+      sv('path', { d: 'M4 4h2v2H4zM14 4h2v2h-2zM4 14h2v2H4zM11 11h3v3h-3zM16 11h3v5h-2v-3h-1zM11 16h3v3h-3zM15 15h2v2h2v2h-4z' }));
+    const button = h('button', { type: 'button', class: 'top-btn top-demo', 'aria-haspopup': 'dialog',
+      'aria-label': H.demo, on: { click: show } }, code,
+      h('span', { class: 'demo-label' }, h('span', { class: 'demo-prefix', text: H.prefix }), 'QR'));
+    function show() {
+      if (document.getElementById('demo-reader')) return;
+      const link = h('a', { class: 'demo-link', href: base, target: '_blank', rel: 'noopener noreferrer', text: base });
+      const status = h('span', { role: 'status', class: 'demo-message' });
+      const copy = h('button', { type: 'button', class: 'demo-copy', text: H.copy, on: { click: async () => {
+        try { await navigator.clipboard.writeText(base); status.textContent = H.copied; }
+        catch (err) {
+          const r = document.createRange();
+          r.selectNodeContents(link);
+          const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+          status.textContent = H.select;
+        }
+      } } });
+      const qr = h('div', { class: 'demo-tile' });
+      if (A.qr) qr.innerHTML = A.qr.svg(base, { level: 'Q', margin: 4, label: H.demo });
+      const close = h('button', { type: 'button', class: 'demo-close', 'aria-label': H.close, autofocus: true,
+        on: { click: hide } }, sv('svg', { width: 20, height: 20, viewBox: '0 0 20 20', 'aria-hidden': 'true' },
+          sv('path', { d: 'M4 4L16 16M16 4L4 16', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round' })));
+      const dialog = h('dialog', { id: 'demo-reader', 'aria-labelledby': 'demo-title', 'aria-describedby': 'demo-help' },
+        h('div', { class: 'demo-panel' }, close, qr,
+          h('div', { class: 'demo-body' },
+            h('h2', { id: 'demo-title', text: H.scan }),
+            h('p', { id: 'demo-help', text: H.solo }),
+            link, copy, status)));
+      function hide() {
+        if (dialog.close) dialog.close();
+        dialog.remove(); button.focus({ preventScroll: true });
+      }
+      dialog.addEventListener('click', (e) => { if (e.target === dialog) hide(); });
+      dialog.addEventListener('cancel', (e) => { e.preventDefault(); hide(); });
+      dialog.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Escape') { e.preventDefault(); hide(); }
+      });
+      document.body.appendChild(dialog);
+      if (dialog.showModal) dialog.showModal();
+      else dialog.setAttribute('open', '');
+      close.focus({ preventScroll: true });
+    }
+    return button;
+  }
+
   function init(root, actions) {
     act = actions;
     const H = T().header;
@@ -1003,11 +1055,15 @@
     // 첫 화면에만 있는 다른 두 길
     const path = (text, run) => h('button', { type: 'button', class: 'top-btn top-path', text, on: { click: run } });
     const together = path(H.together, () => act.together());
+    together.setAttribute('aria-label', H.together);
+    together.textContent = '';
+    together.appendChild(h('span', { class: 'top-together-long', text: H.together }));
+    together.appendChild(h('span', { class: 'top-together-short', text: H.short }));
     const owner = path(H.shop, () => act.owner());
     const sources = h('button', { type: 'button', class: 'top-btn top-sources', 'aria-label': H.sources, on: { click: () => act.sources() } }, icon('doc'), h('span', { class: 'top-btn-text', 'aria-hidden': 'true', text: H.sources }));
     const header = h('header', { class: 'top' },
       h('p', { class: 'brand' }, logo, h('span', { class: 'brand-name', text: A.brand ? A.brand.name : '' })),
-      h('div', { class: 'top-tools' }, together, owner, role.el, restart, sources));
+      h('div', { class: 'top-tools' }, audienceButton(H), together, owner, role.el, restart, sources));
 
     // 그림 자리와 그 위의 알약 하나. 그림은 알약 아래부터 가게를 그린다(setInset)
     const sceneHost = h('div', { class: 'scene-host' });

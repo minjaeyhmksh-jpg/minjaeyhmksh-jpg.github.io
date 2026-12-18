@@ -19,7 +19,7 @@
     D: Object.freeze({ kind: 'cafe', draw: 'moka' }),
     E: Object.freeze({ kind: 'dessert', draw: 'macaron' }),
     F: Object.freeze({ kind: 'food', draw: 'grill' }),
-    G: Object.freeze({ kind: 'goods', draw: 'vase' }),
+    G: Object.freeze({ kind: 'goods', draw: 'teddy' }),
     H: Object.freeze({ kind: 'cafe', draw: 'drip' })
   });
 
@@ -101,68 +101,65 @@
     return 'M' + x + ' ' + y + 'c' + r1(-2 * s) + ' ' + r1(-2 * s) + ' ' + r1(2 * s) + ' ' + r1(-3.6 * s) + ' 0 ' + r1(-6 * s) +
       'c' + r1(-1.6 * s) + ' ' + r1(-1.6 * s) + ' 0 ' + r1(-3 * s) + ' 0 ' + r1(-4.4 * s);
   };
-  // Rounded mounds of charcoal between x0 and x1 standing on y
-  function mounds(x0, x1, y, h, n) {
-    const w = (x1 - x0) / n;
-    let d = 'M' + x0 + ' ' + y;
-    for (let i = 0; i < n; i++) d += 'q' + r1(w / 2) + ' ' + r1(-2 * h * (i % 2 ? 0.8 : 1)) + ' ' + r1(w) + ' 0';
-    return d + 'z';
-  }
   // A pill (rounded bar) at (x, y) with width w and height h
   const pill = (x, y, w, h) => { const r = h / 2; return 'M' + r1(x + r) + ' ' + y + 'h' + r1(w - h) + 'a' + r + ' ' + r + ' 0 0 1 0 ' + h + 'h' + r1(h - w) + 'a' + r + ' ' + r + ' 0 0 1 0 ' + (-h) + 'z'; };
 
-  // The charcoal brazier: grill across the top, meat on the grill, glowing charcoal, flame tongues
-  function grill(g, meats) {
-    // meat: a slice with a softly waved top, lying on the grill
-    const meat = (x) => 'M' + x + ' 24.5v-2.3c0-1.4 1.1-2.3 2.4-2.1c1.4.2 2 .9 3.3.6c1.2-.3 2.1-.7 3.1-.1c.6.4.9 1 .9 1.6v2.3z';
-    const sear = (x) => 'M' + r1(x + 2.6) + ' 23.2l1.4-1.4M' + r1(x + 5.4) + ' 23.2l1.4-1.4';
+  // Big cut of beef above charcoal. The grill and sear stay fixed while different flames move.
+  function grill(g) {
     g.append(
-      glow(24, 21, 16),
-      moving('fx-lit fx-flame fx-keep c-fire', tongue(24, 23, 18), 'flame', 1),
-      moving('fx-lit fx-flame fx-keep c-core fx-detail', tongue(24, 23, 9), 'flame', 3),
-      moving('fx-lit fx-flame fx-keep c-fire', tongue(16.6, 24.5, 12), 'flame', 0),
-      moving('fx-lit fx-flame fx-keep c-fire', tongue(31.4, 24.5, 13), 'flame', 2)
-    );
-    meats.forEach((x) => g.append(solid('meat', meat(x)), ink(sear(x), 'fx-detail')));
-    g.append(
-      ink('M3.5 24.5h41'),
-      flat('iron', mounds(10, 38, 28, 2.2, 7)),
-      moving('fx-lit fx-coal fx-keep c-fire', mounds(10, 38, 28, 2.2, 7), 'ember', 0),
-      solid('iron', 'M8 27.5h32l-2.6 8.4a4 4 0 0 1-3.8 2.8H14.4a4 4 0 0 1-3.8-2.8z'),
-      ink('M6 27.5h36'),
-      flat('ash', pill(19.5, 31, 9, 3.4), 'fx-detail'),
-      moving('fx-lit fx-coal fx-keep c-fire fx-detail', pill(19.5, 31, 9, 3.4), 'ember', 1),
-      ink('M15.2 38.7l-1.7 3.8M32.8 38.7l1.7 3.8')
+      glow(24,24,19),
+      moving('fx-lit fx-flame fx-keep c-fire heat-left', 'M7 30C0 23 6 18 4 12Q9 13 10 18Q14 12 12 6Q22 14 18 24L20 32Z','flame',2),
+      moving('fx-lit fx-flame fx-keep c-fire heat-main','M12 28C9 19 24 13 20 4C31 6 32 14 30 19Q34 19 37 11C47 23 36 30 31 32Z','flame',0),
+      moving('fx-lit fx-flame fx-keep c-core heat-core','M8 28Q6 22 12 16L14 21Q18 13 21 11L21 14Q28 11 24 7C32 11 28 20 37 14L40 26Z','flame',1),
+      moving('fx-lit fx-flame fx-keep c-fire heat-side','M31 23Q30 18 35 12Q38 8 36 4Q42 8 41 16L44 13Q48 23 42 29Z','flame',3),
+      moving('fx-lit fx-keep fx-cinder c-fire',tongue(16,15,4),'ember',0),
+      moving('fx-lit fx-keep fx-cinder c-fire',tongue(34,13,4),'ember',1),
+      solid('iron','M6 34H42L39 38Q38 40 35 40H13Q10 40 9 38Z'),
+      ink('M5 34H43M15 40L13 43M33 40L35 43'),
+      moving('fx-lit fx-coal fx-keep c-fire','M12 36H36L34 38H14Z','ember',1),
+      group('fx-steak',[
+        solid('crust','M6 29C6 23 10 19 16 18C20 17 21 15 28 15C39 15 44 22 42 29Q40 36 31 34L24 33C17 32 6 38 6 29Z'),
+        solid('fat','M5.5 27C5.5 21 10 18 17 17C23 16 23 13 30 13C39 13 44 20 42 26C40 31 35 32 29 30Q24 28 18 30Q7 34 5.5 27Z'),
+        flat('steak','M9 26Q8 21 17 20C23 19 25 15 31 16Q42 18 39 25Q37 30 30 27C23 24 20 28 15 28Q9 30 9 26Z'),
+        ink('M14 23l4 3M20 20l5 5M26 18l4 4','fx-char'),
+        flat('fat','M30 22c-1-3 5-5 7-1s-5 7-7 1Z'),
+        flat('crust','M32 22c-.5-1.4 2.4-2 3-.6s-2.5 2.5-3 .6Z')
+      ])
     );
   }
-
   const DRAW = {
     // ---- the eight shops ----
     // 카페 A (커피, 라떼, 조용한 곳): a latte cup on a saucer from a little above, a heart in the foam, soft steam
     latte(g) {
       g.append(
-        moving('fx-lit fx-steam', curl(19.5, 15, 9), 'steam', 0),
+        moving('fx-lit fx-steam fx-keep', curl(19.5, 15, 9), 'steam', 0),
         moving('fx-lit fx-steam fx-keep', curl(26.5, 14, 10), 'steam', 1),
         el('ellipse', { class: 'fx-ink c-cream', cx: 24, cy: 35.5, rx: 18, ry: 5 }),
         ink('M34.6 24h1.6a3.8 3.8 0 0 1 0 7.6h-2.8'),
         solid('butter', 'M13 23c0 7.6 4.6 12.5 11 12.5s11-4.9 11-12.5z'),
         el('ellipse', { class: 'fx-ink c-latte', cx: 24, cy: 23, rx: 11, ry: 4 }),
-        flat('cream', 'M24 25.4c-2.4-1.3-3.5-2.3-3.5-3.4a1.75 1.75 0 0 1 3.5-.3a1.75 1.75 0 0 1 3.5.3c0 1.1-1.1 2.1-3.5 3.4z', 'fx-detail')
+        flat('cream', 'M24 25.4c-2.4-1.3-3.5-2.3-3.5-3.4a1.75 1.75 0 0 1 3.5-.3a1.75 1.75 0 0 1 3.5.3c0 1.1-1.1 2.1-3.5 3.4z', 'fx-love')
       );
     },
-    // 디저트 B (케이크, 빵): a slice of cake with a strawberry on top and one candle
+    // B. Strawberry shortcake, round sponge, icing and a birthday light.
     slice(g) {
       g.append(
-        glow(30.2, 8.5, 7),
-        moving('fx-lit fx-flame fx-keep c-fire', tongue(30, 14, 8.5), 'flame', 0),
-        solid('pink', 'M28.5 24.2v-8.7h3v7.8z'),
-        ink('M30 15.5V14'),
-        solid('butter', 'M7 40V30.5L38 21v19z'),
-        solid('pink', 'M7 30.5L38 21v4.6L7 35.1z'),
-        ink('M7 37.6h31', 'fx-detail'),
-        solid('berry', 'M17 20.2c-3 0-5.1 3.3-4.5 5.5c.4 1.5 2.2 2.1 4.5 2.1s4.1-.6 4.5-2.1c.6-2.2-1.5-5.5-4.5-5.5z'),
-        ink('M15.4 20.6l1.6 1.2l1.6-1.2', 'fx-detail'),
-        ink('M4.5 42.5h39')
+        el('ellipse',{class:'fx-ink c-pink',cx:24,cy:37,rx:19,ry:5}),
+        solid('sponge','M8 22H40V35C40 41 8 41 8 35Z'),
+        flat('jam','M9 29Q23 34 39 29V33Q24 38 9 33Z'),
+        flat('icing','M9 29Q24 33 39 29V31Q24 35 9 31Z'),
+        solid('icing','M7 21C7 13 41 13 41 21V26Q40 30 36 28C34 26 34 36 28 32Q26 30 25 29Q23 28 21 30Q17 32 15 28C13 24 9 32 7 26Z'),
+        flat('pink','M9 21Q17 17 24 21T39 20Q36 26 23 24T9 21Z'),
+        glow(15.5,10,6),
+        solid('mint','M13.5 20V13H17.5V20Z'),
+        moving('fx-lit fx-keep fx-flame c-fire','M15.5 13C9 12 12 7 16.5 3C16 8 23 11 15.5 13Z','flame',0),
+        moving('fx-lit fx-keep fx-flame c-core',tongue(15.5,13,5),'flame',2),
+        group('fx-strawberry',[
+          solid('jam','M22 13C22 6 36 6 36 13C36 16 32 22 29 22Q22 19 22 13Z'),
+          solid('leaf','M29 9Q24 8 24 5Q28 5 29 7Q31 4 35 5Q34 9 29 9Z'),
+          flat('icing','M25 13a1 1 0 1 0 2 0a1 1 0 1 0-2 0M31 13a1 1 0 1 0 2 0a1 1 0 1 0-2 0M28 17a1 1 0 1 0 2 0a1 1 0 1 0-2 0')
+        ]),
+        moving('fx-lit fx-spark fx-keep c-fire',sparkle(40,10,4),'spark',1)
       );
     },
     // 소품점 C (선물, 문구, 엽서): a gift box with a ribbon bow and a small four-point sparkle
@@ -174,8 +171,13 @@
         solid('sage', 'M10.5 16.5h27a1.5 1.5 0 0 1 1.5 1.5v5H9v-5a1.5 1.5 0 0 1 1.5-1.5z'),
         flat('berry', 'M21.5 17.5h5V39h-5z'),
         ink('M9 23h30'),
-        solid('berry', 'M24 16.5c-1.8-4.4-7.6-6.6-8.4-3.2c-.5 2.3 3.8 3.2 8.4 3.2z'),
-        solid('berry', 'M24 16.5c1.8-4.4 7.6-6.6 8.4-3.2c.5 2.3-3.8 3.2-8.4 3.2z'),
+        group('fx-present',[
+          group('fx-bow', [
+          solid('berry', 'M24 16.5c-1.8-4.4-7.6-6.6-8.4-3.2c-.5 2.3 3.8 3.2 8.4 3.2z'),
+          solid('berry', 'M24 16.5c1.8-4.4 7.6-6.6 8.4-3.2c.5 2.3-3.8 3.2-8.4 3.2z'),
+          flat('berry', pill(21.8, 14.2, 4.4, 3.8))
+          ])
+        ]),
         ink('M42.5 42.5h-37', 'fx-detail')
       );
     },
@@ -183,7 +185,7 @@
     moka(g) {
       g.append(
         moving('fx-lit fx-steam fx-keep', curl(10.5, 9.5, 8), 'steam', 1),
-        moving('fx-lit fx-steam', curl(6.5, 11, 7), 'steam', 2),
+        moving('fx-lit fx-steam fx-keep', curl(6.5, 11, 7), 'steam', 2),
         ink('M33.4 14h3.1v8.4l-4.3 2.1'),
         solid('iron', 'M21.8 8h4.4v4h-4.4z'),
         solid('steel', 'M10 12h23.5l-3.2 12.5H17.7L15.3 15.6z'),
@@ -193,37 +195,42 @@
         ink('M42.5 42.5h-37', 'fx-detail')
       );
     },
-    // 디저트 E (마카롱): a small stack of three macarons in two soft colours with a cream filling;
-    // the top one hops a little
+    // E. One rose macaron. A ridged foot on each shell, soft cream between.
     macaron(g) {
-      const one = (x, y, c) => [
-        solid(c, 'M' + x + ' ' + (y + 4.6) + 'c0-2.9 4.4-4.6 12-4.6s12 1.7 12 4.6v1.6c0 2.9-4.4 4.6-12 4.6s-12-1.7-12-4.6z'),
-        flat('cream', 'M' + (x + 1) + ' ' + (y + 4.4) + 'h22v2.2H' + (x + 1) + 'z')
-      ];
-      g.append(
-        moving('fx-lit fx-spark c-fire', sparkle(40, 9, 3.6), 'spark', 1),
-        ...one(11, 31.2, 'pink'),
-        ...one(13, 20.4, 'mint'),
-        group('fx-bob fx-keep', one(11.5, 9.6, 'pink'), 'bob', 0)
-      );
+      const biscuit=group('fx-biscuit',[
+        solid('rose','M6 27H42C43 34 37 39 24 39C11 39 5 34 6 27Z'),
+        flat('raspberry','M6 29H42C42 34 35 37 30 37Q35 35 35 32H9Z'),
+        solid('icing','M9 21H39C45 21 45 29 39 29H9C3 29 3 21 9 21Z'),
+        flat('raspberry','M7 29q2-1 4 0t4 0t4 0t4 0t4 0t4 0t4 0t6 0q0 4-6 3H10Z'),
+        group('fx-shell',[
+          solid('rose','M5 20C5 4 43 4 43 20Q43 23 40 23H8Q5 23 5 20Z'),
+          flat('raspberry','M6 20q2-3 4-1t4 0t4 0t4 0t4 0t4 0t4 0t4 0t4 0L41 22H7Z'),
+          flat('icing','M12 15Q15 11 22 11Q24 12 22 13L14 16Q11 17 12 15Z'),
+          flat('raspberry','M29 14a1 1 0 1 0 2 0a1 1 0 1 0-2 0M33 16a1 1 0 1 0 2 0a1 1 0 1 0-2 0')
+        ])
+      ]);
+      biscuit.setAttribute('transform','rotate(-18 24 24)');
+      g.append(group('fx-bob fx-keep',[biscuit],'bob',0),
+        moving('fx-lit fx-spark fx-keep c-fire',sparkle(9,10,4.4),'spark',1),
+        moving('fx-lit fx-spark fx-keep c-fire',sparkle(41,34,3.5),'spark',0));
     },
-    // 식당 F (숯불구이): the hero. A charcoal brazier, a grill with three pieces of meat, glowing charcoal, flames
-    grill(g) { grill(g, [5.5, 19.15, 32.8]); },
-    // 소품점 G (그릇, 소품): a celadon vase with one sprig that sways; quiet
-    vase(g) {
-      const sprig = group('fx-sway fx-keep', [
-        ink('M24 16c0-5 .6-9.2 2.6-13'),
-        solid('sage', 'M25.4 9.4c2.4-1.2 4.8-.6 5.9 1.3c-2.4 1.2-4.8.6-5.9-1.3z'),
-        solid('sage', 'M24.4 13.6c-2.2-1.5-4.6-1.2-5.9.6c2.2 1.5 4.6 1.2 5.9-.6z'),
-        solid('sage', 'M26.2 4.6c1.6-1.6 3.8-1.8 5.4-.6c-1.6 1.6-3.8 1.8-5.4.6z')
-      ], 'sway', 0);
+    grill(g) { grill(g); },
+    // G. A small teddy with stitched ears and a teal bow.
+    teddy(g) {
+      const disk=(x,y,r,c,outline=true)=>el('circle',{class:(outline?'fx-ink':'fx-flat')+' c-'+c,cx:x,cy:y,r});
       g.append(
-        moving('fx-lit fx-spark c-fire', sparkle(38.5, 12, 3.4), 'spark', 0),
-        sprig,
-        solid('celadon', 'M21.4 15.5h5.2v5.6c4 1.5 6.9 4.6 6.9 9c0 4.3-1.7 7.4-3.8 9.9H18.3c-2.1-2.5-3.8-5.6-3.8-9.9c0-4.4 2.9-7.5 6.9-9z'),
-        ink('M19.8 15.5h8.4'),
-        ink('M16.2 33.4c5.2 1.4 10.4 1.4 15.6 0', 'fx-detail'),
-        ink('M42.5 42.5h-37', 'fx-detail')
+        group('fx-sway fx-keep',[
+          disk(11,12,7,'honey'),disk(37,12,7,'honey'),
+          disk(11,12,3.6,'pink',false),disk(37,12,3.6,'pink',false),
+          solid('honey','M7 24C7 13 15 8 24 8S41 13 41 24C41 34 33 37 24 37S7 34 7 24Z'),
+          flat('cream','M14 27C14 18 34 18 34 27C34 36 14 36 14 27Z'),
+          group('fx-eyes',[disk(16,21,2,'cocoa',false),disk(32,21,2,'cocoa',false)]),
+          flat('cocoa','M20.8 25C20.8 22 27.2 22 27.2 25Q24 30 20.8 25Z'),
+          ink('M24 27V28Q22 31 20 29M24 28Q26 31 28 29','fx-smile'),
+          disk(12.5,26,2.2,'rose',false),disk(35.5,26,2.2,'rose',false)
+        ],'sway',0),
+        solid('mint','M23 38C12 30 13 44 17 43L24 40L31 43C36 44 36 30 25 38Z'),
+        disk(24,38.5,2.7,'leaf')
       );
     },
     // 카페 H (핸드드립): a pour-over dripper on a glass server, one falling drop, soft steam
@@ -234,7 +241,7 @@
         moving('fx-lit fx-steam', curl(27.5, 8.5, 7.5), 'steam', 2),
         flat('glass', server),
         flat('coffee', 'M14.6 32.5h18.8l.8 4.2a3.2 3.2 0 0 1-3.2 3.4H17a3.2 3.2 0 0 1-3.2-3.4z'),
-        timed(el('path', { class: 'fx-lit fx-drop fx-keep c-coffee', d: 'M24 25.4c.9 1.3 1.4 2.1 1.4 2.8a1.4 1.4 0 0 1-2.8 0c0-.7.5-1.5 1.4-2.8z' }), 'drop', 0),
+        timed(el('path', { class: 'fx-lit fx-drop fx-keep c-coffee', d: 'M24 24C27 27 28 31 24 31S21 27 24 24Z' }), 'drop', 0),
         ink(server),
         ink('M33.3 28.2h1.5a2.6 2.6 0 0 1 0 5.2h-.8'),
         solid('clay', 'M18 21.6h12v3.9H18z'),
@@ -244,8 +251,8 @@
     },
 
     // ---- the pictures of the kinds, for every other shop ----
-    // food: the grill with two pieces of meat
-    food(g) { grill(g, [9.6, 28.6]); },
+    // food: a grilled steak
+    food(g) { grill(g); },
     // cafe: a cup on a saucer with three steam curls
     cafe(g) {
       g.append(
@@ -313,7 +320,11 @@
     setTimeout(() => b.remove(), (delay || 0) + 760);
   }
 
-  function setState(svg, state, delay) {
+  function setState(svg, state, delay, share) {
+    if (svg && svg.setAttribute && typeof share === 'number') {
+      const level = state === 'off' ? 'quiet' : share >= 1 ? 'full' : share >= .8 ? 'near' : 'rising';
+      if (svg.getAttribute('data-demand') !== level) svg.setAttribute('data-demand', level);
+    }
     if (!svg || !svg.classList) return;
     const was = STATES.find((s) => svg.classList.contains('is-' + s)) || 'off';
     if (was === state) return;
@@ -399,7 +410,7 @@
       if (!shop) return;
       const n = x.counts[shop.id] || 0;
       const before = lastN.get(String(shop.id));
-      setState(row.querySelector('.row-icon .fx'), stateOf(n, shop.m, x.res, shop.id), delayOf(shop.id));
+      setState(row.querySelector('.row-icon .fx'), stateOf(n, shop.m, x.res, shop.id), delayOf(shop.id), shareOf(x.counts[shop.id] || 0, shop.m));
       ember(row.querySelector('.meter'), n, shop.m, before);
       if (typeof before === 'number' && before !== n) pop(row.querySelector('.row-count'));
     });
@@ -426,7 +437,7 @@
           const head = card.querySelector('.card-head');
           if (head) head.insertBefore(box, head.firstChild);
         }
-        setState(box.firstChild, stateOf(x.counts[shop.id] || 0, shop.m, x.res, shop.id), delayOf(shop.id));
+        setState(box.firstChild, stateOf(x.counts[shop.id] || 0, shop.m, x.res, shop.id), delayOf(shop.id), shareOf(x.counts[shop.id] || 0, shop.m));
       }
     }
 
@@ -443,7 +454,7 @@
           pic.appendChild(picture(shop.trade, 'off', shop.id));
           li.insertBefore(pic, li.firstChild);
         }
-        setState(pic.firstChild, state, state === 'on' && fresh ? igniteDelay(order.indexOf(String(shop.id))) : undefined);
+        setState(pic.firstChild, state, state === 'on' && fresh ? igniteDelay(order.indexOf(String(shop.id))) : undefined, shareOf(x.counts[shop.id] || 0, shop.m));
       };
       document.querySelectorAll('.open-list > li').forEach((li) => {
         const shop = names[(li.textContent || '').trim()];

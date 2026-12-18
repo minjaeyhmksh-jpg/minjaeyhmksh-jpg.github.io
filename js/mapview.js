@@ -78,9 +78,10 @@
     const large = () => window.innerWidth >= 1700 && window.innerHeight >= 880;
     // 휴대폰의 보고서에서는 지도가 낮은 띠라서 땅 점만 둔다
     function sizeOf(info, phase) {
-      if (small() && info.pin) return Object.assign({ icon: false }, PIN);
+      if (small() && info.pin) return { icon: false, w: PIN.w + 6, h: PIN.h + 6 };
       const base = large() ? LARGE : SHOP;
-      return { w: base.w + (phase === 'condition' ? WIDE * (large() ? 1.5 : 1) : 0), h: base.h, icon: small() && phase === 'report' };
+      const bump = small() ? 4 : large() ? 10 : 8;
+      return { w: base.w + bump + (phase === 'condition' ? WIDE * (large() ? 1.5 : 1) : 0), h: base.h + bump, icon: small() && phase === 'report' };
     }
     // 이름표가 피할 것: 지도 단추와 왼쪽 위의 알약
     function controls() {
@@ -129,6 +130,13 @@
         if (p.chip) p.chip.firstElementChild.replaceWith(p.glyph.firstElementChild.cloneNode(true));
       }
       text(p.num, info.num);
+      // 손님 신청이 모일 때와 20시 30분 결정을 구분한다. 광고는 신청 수에 영향을 주지 않는다.
+      if (A.fx && A.fx.setState) {
+        const share = info.share || 0;
+        const mood = info.open ? 'on' : phase === 'pledge' && share >= .5 ? 'warm' : 'off';
+        A.fx.setState(p.glyph.firstElementChild, mood, undefined, share);
+        if (p.chip) A.fx.setState(p.chip.firstElementChild, mood, undefined, share);
+      }
       const look = dimOf(shop.id, search);
       // 찾은 가게는 휴대폰에서도 그림 핀으로 접지 않고 이름표를 지킨다
       if (look === 'match') info.pin = false;
@@ -146,7 +154,7 @@
       const at = spots[shop.id];
       // 휴대폰에서는 내 예약과 아직 예약이 모자란 가게가 판을 지킨다
       const keepPlate = info.open || info.mine || info.own || look === 'match' || (look !== 'dim' && (info.seen || (small() && phase === 'pledge' && !info.full)));
-      map.pin(id, p.el, at.x, at.y, info.tiny ? {} : Object.assign({ rank: info.rank, must: !!keepPlate }, sizeOf(info, phase)));
+      map.pin(id, p.el, at.pinX ?? at.x, at.pinY ?? at.y, info.tiny ? {} : Object.assign({ rank: info.rank, must: !!keepPlate }, sizeOf(info, phase)));
     }
     // 가게 순서와 지도 위치를 바꾸지 않고 광고 칩만 빈 공간에 놓는다.
     // 화면이 좁아지면 점 옆에 작은 상품 그림도 붙인다. 빈자리가 없으면 목록에서 확인한다.
@@ -204,7 +212,7 @@
       const key = JSON.stringify(state.place) + !!data;
       if (key === spotsKey) return;
       spotsKey = key;
-      spots = P().put(P().shops(state.place), state.place, data ? data.roads : []);
+      spots = A.city.storefronts(P().shops(state.place), state.place, data);
     }
 
     // 핀 하나에 쓸 것
@@ -221,6 +229,7 @@
       }
       const counts = view.counts || L().counts(state);
       const n = counts[shop.id];
+      out.share = shop.m ? Math.min(1, n / shop.m) : 0;
       const j = playing || (state.result ? { open: state.result.open, out: state.result.off } : null);
       const mine = state.pledges[view.visitor] === shop.id;
       const card = view.card === shop.id;
@@ -255,7 +264,7 @@
       if (kind === 'start') { map.fit(around(START_R), ms, 0); return; }
       if (kind === 'edit' || kind === 'real') { map.fit(around(p.r), ms, 18); return; }
       // 가게가 모두 보이게. 넓은 범위를 작은 화면에서 볼 때는 너무 작아지지 않게 가까운 곳부터 보인다
-      const box = (list) => ({ x0: Math.min(...list.map((q) => q.x)), y0: Math.min(...list.map((q) => q.y)), x1: Math.max(...list.map((q) => q.x)), y1: Math.max(...list.map((q) => q.y)) });
+      const box = (entries) => { const list = entries.map(a=>({x:a.pinX ?? a.x,y:a.pinY ?? a.y}));return ({ x0: Math.min(...list.map((q) => q.x)), y0: Math.min(...list.map((q) => q.y)), x1: Math.max(...list.map((q) => q.x)), y1: Math.max(...list.map((q) => q.y)) }); };
       const all = box(state.shops.map((s) => spots[s.id]).concat([{ x: p.cx, y: p.cy }]));
       const wide = Math.max(all.x1 - all.x0, all.y1 - all.y0) > 420 && host.clientWidth < 600;
       // 낮은 휴대폰의 결과에서는 문 연 가게끼리 맞춰 이름표가 서로 덮지 않게 한다
@@ -292,7 +301,7 @@
       rise(ids, !!v.reduced);
       // 손으로 옮긴 뒤에도 지도 단추와 알약은 피한다(이름표는 손을 뗀 뒤에만 자리를 바꾼다)
       map.avoid(controls());
-      map.links(playing ? s.shops.map((shop) => ({ id: shop.id, x: spots[shop.id].x, y: spots[shop.id].y, on: !playing.out[shop.id] && !playing.done })) : []);
+      map.links(playing ? s.shops.map((shop) => ({ id: shop.id, x: spots[shop.id].pinX ?? spots[shop.id].x, y: spots[shop.id].pinY ?? spots[shop.id].y, on: !playing.out[shop.id] && !playing.done })) : []);
       const j = playing || s.result;
       map.glow(j && s.phase !== 'pledge' ? j.open.map((id) => spots[id]) : []);
       if (A.way && A.way.onMap) A.way.onMap(map, s, v, kind === 'edit' || kind === 'shops');

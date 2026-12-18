@@ -82,12 +82,12 @@ test('상인회·자치구용: 처음 예시는 넷 중 셋이라 고치기, 방
 test('내 예약 한 건이 한 일: 나를 빼고 같은 규칙을 다시 돌린 수다', () => {
   const s = night('A');
   assert.deepEqual(L.effect(s, 'v1'), { shop: 'A', from: 0, to: 5 });
-  assert.equal(A.effect.line(s, 'v1'), '내 예약 한 건으로 0곳 → 5곳');
+  assert.equal(A.effect.line(s, 'v1'), '신청 전후, 연장 조건을 채운 가게 0곳 → 5곳');
   assert.equal(L.effect(s, 'v2'), null);
   assert.equal(A.effect.line(s, 'v2'), '');
-  assert.equal(A.effect.line(night('D'), 'v1'), '내 예약을 더해도 그대로 0곳이에요.');
+  assert.equal(A.effect.line(night('D'), 'v1'), '아직 연장 조건을 채운 가게가 없어요.');
   const full = night('D', (x) => L.pledge(x, 'v2', 'A'));
-  assert.equal(A.effect.line(full, 'v1'), '내 예약이 없어도 5곳이 열어요.');
+  assert.equal(A.effect.line(full, 'v1'), '신청 전에도 5곳이 연장 조건을 채웠어요.');
   // 어느 범위, 어느 가게에서나 손으로 뺀 결과와 같다
   for (const r of [150, 200, 300, 350]) {
     const base = L.setRole(L.create(A.place.make(0, 0, r)), 'guest');

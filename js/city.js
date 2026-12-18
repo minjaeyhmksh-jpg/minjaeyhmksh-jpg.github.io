@@ -62,6 +62,10 @@
   function homes(list, lamps) {
     const out = new Map();
     lamps.forEach((g) => {
+      if (g.building) {
+        const match = list.find(b=>b.p===g.building && !b.station);
+        if (match && !out.has(match)) { out.set(match,g); return; }
+      }
       let best = null;
       let low = Infinity;
       list.forEach((b) => {
@@ -202,6 +206,70 @@
     c.fill();
   }
 
-  A.city = { prepare, draw, homes, lights, poolAt, POOL, SHOP, UP };
+  // 도로의 기준점에서 가까운 건물의 입구를 고르고, 이름표는 같은 건물의 지붕에 고정한다.
+  // 실제 상호를 알 수 없는 가상 가게다. 도보 안내에는 지붕 높이와 무관한 입구의 좌표를 쓴다.
+  const sites = new WeakMap();
+  function entrances(data) {
+    if (sites.has(data)) return sites.get(data);
+    const anchors = [];
+    for (const b of prepare(data.bld, data.st)) {
+      if (b.station || b.size < 42) continue;
+      for (const wall of b.walls) {
+        const [ax, ay, bx, by] = wall;
+        const len = Math.hypot(bx - ax, by - ay);
+        if (len < 4 || (bx - ax) / len < .22) continue;
+        const nx = (ay - by) / len, ny = (bx - ax) / len;
+        for (const u of len > 18 ? [.5, .25, .75] : [.5]) {
+          const x = ax + (bx - ax) * u, y = ay + (by - ay) * u;
+          for (const depth of [6, 4, 2.5, 1]) {
+            const px = x - depth * nx, py = y - depth * ny;
+            if (!inside(b, px, py) || !inside(b, x - .6*nx, y - .6*ny)) continue;
+            const margin = Math.min(6, away(b, px, py));
+            if (margin < .8) continue;
+            anchors.push({ x, y, pinX:px, pinY:py - b.h, building:b.p,
+              fee: (6 - margin)*1.9 + Math.max(0,13 - len)*1.25 + (1-ny)*7 + Math.abs(u-.5)*6 });
+            break;
+          }
+        }
+      }
+    }
+    sites.set(data, anchors);
+    return anchors;
+  }
+  function storefronts(list, place, data) {
+    const ref = A.place.put(list, place, data ? data.roads : []);
+    if (!data || !data.bld || !data.bld.length) return ref;
+    const all = entrances(data);
+    const dist = (x,y) => Math.hypot(x-place.cx,y-place.cy);
+    const candidates = all.filter(a=> Math.abs(a.x-place.cx)<550 && Math.abs(a.y-place.cy)<550);
+    const chosen = [], taken = new Set();
+    for (const shop of list.slice().sort((a,b)=>a.x-b.x || (a.id>b.id?1:-1))) {
+      const refAt = ref[shop.id], bound = Math.max(shop.x,shop.mine?36:0);
+      let found = null, best = Infinity;
+      for (const a of candidates) {
+        const d = dist(a.x,a.y), r = dist(a.pinX,a.pinY);
+        if (Math.max(r,d)>Math.max(150,bound+24)) continue;
+        const delta = Math.hypot(a.x-refAt.x,a.y-refAt.y);
+        let score = delta*.81 + Math.abs(d-bound)*.7 + a.fee;
+        score += Math.max(0,Math.max(d,r)-bound)*7 + Math.max(0,23-r)*4;
+        if (taken.has(a.building)) score += 180;
+        if (score>=best) continue;
+        for (const q of chosen) {
+          const gap = Math.hypot(a.pinX-q.pinX,a.pinY-q.pinY);
+          if (q===chosen[0] && Math.abs(a.pinX-q.pinX)<40 && a.pinY<q.pinY && q.pinY-a.pinY<85) score+=25;
+          score += Math.max(0,52-gap)*2.5 + Math.max(0,16-gap)*16;
+          if (gap < 4) score=Infinity;
+        }
+        if (score<best) { best = score; found = a; }
+      }
+      if (found) {
+        const {x,y,pinX,pinY,building}=found;
+        ref[shop.id]={x,y,pinX,pinY,building};
+        taken.add(building);chosen.push(found);
+      }
+    }
+    return ref;
+  }
+  A.city = { prepare, draw, storefronts, homes, lights, poolAt, POOL, SHOP, UP };
   if (typeof module !== 'undefined') module.exports = A.city;
 })(globalThis.Alley = globalThis.Alley || {});

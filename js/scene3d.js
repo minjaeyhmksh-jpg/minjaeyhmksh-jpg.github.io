@@ -500,10 +500,10 @@
       slots.push({ key: '', light, pool, glass: null, from: 0, to: 0, t0: 0, delay: 0 });
     }
     // 가게 자리에서 가장 가까운 건물의 벽(길을 보는 쪽)
-    function wallNear(x, y) {
+    function wallNear(x, y, building) {
       let best = null;
       blds.forEach((b) => {
-        if (b.station || b.size < 30 || b.x1 < x - 35 || b.x0 > x + 35 || b.y1 < y - 35 || b.y0 > y + 35) return;
+        if ((building && building !== b.p) || b.station || b.size < 30 || b.x1 < x - 35 || b.x0 > x + 35 || b.y1 < y - 35 || b.y0 > y + 35) return;
         const p = b.p;
         for (let i = 0; i < p.length; i += 2) {
           const j = (i + 2) % p.length;
@@ -516,7 +516,7 @@
           if (!(b.a > 0)) { nx = -nx; nz = -nz; }
           const facing = (x - qx) * nx + (y - qz) * nz;
           // 화면에서 보이는 벽(남쪽을 보는 벽)을 고른다. 보이지 않는 벽은 조금 미룬다(그래도 문에서 먼 길 건너편 벽보다는 문 앞의 벽)
-          const cost = d + (facing < 0 ? 40 : 0) + (nz < 0.15 ? 12 : 0);
+          const cost = d + (facing < -0.001 ? 40 : 0) + (nz < 0.15 ? 12 : 0);
           if (!best || cost < best.cost) best = { cost, b, i, t, qx, qz, nx, nz, len: Math.sqrt(l2) };
         }
       });
@@ -551,7 +551,7 @@
     function place(slot, at) {
       slot.key = at.x.toFixed(1) + ',' + at.y.toFixed(1);
       if (slot.glass) { world.remove(slot.glass); slot.glass.geometry.dispose(); slot.glass.material.dispose(); slot.glass = null; }
-      const w = wallNear(at.x, at.y);
+      const w = wallNear(at.x, at.y, at.building);
       const nx = w ? w.nx : 0; const nz = w ? w.nz : 1;
       const lx = w ? w.qx + nx * 3 : at.x; const lz = w ? w.qz + nz * 3 : at.y;
       slot.light.position.set(lx, 4.2, lz);

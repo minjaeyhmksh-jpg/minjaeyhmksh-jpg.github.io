@@ -36,7 +36,7 @@
     if (key !== spotsKey) {
       spotsKey = key;
       // js/mapview.js와 같은 함수와 같은 값: 지도의 핀과 같은 자리다
-      spots = P.put(P.shops(st.place), st.place, data ? data.roads : []);
+      spots = A.city ? A.city.storefronts(P.shops(st.place), st.place, data) : P.put(P.shops(st.place), st.place, data ? data.roads : []);
     }
     return spots;
   }
@@ -64,7 +64,7 @@
     if (!s || !to) return null;
     const degrees = bearing(s, to);
     const m = metres(s, to);
-    return { from: s.from, name: s.name, word: word(degrees), degrees, metres: m, minutes: minutes(m), kind: 'straight', x0: s.x, y0: s.y, x1: to.x, y1: to.y };
+    return { from: s.from, name: s.name, word: word(degrees), degrees, metres: m, minutes: minutes(m), kind: 'straight', x0: s.x, y0: s.y, x1: to.pinX ?? to.x, y1: to.pinY ?? to.y };
   }
   const info = (shopId) => (cur ? infoFor(cur.st, shopId) : null);
 
@@ -279,7 +279,7 @@
     // 가운데의 작은 판
     // 발표장의 큰 화면(css/map.css의 1700x880 미디어)에서는 이름표처럼 1.5배
     const k = typeof window !== 'undefined' && window.innerWidth >= 1700 && window.innerHeight >= 880 ? 1.5 : 1;
-    if (r.label && Math.hypot(bx - ax, by - ay) > 60 * k) {
+    if (r.label && Math.hypot(bx - ax, by - ay) > 132 * k) {
       ctx.font = '500 ' + 12 * k + 'px "Alley Sans", "Pretendard Variable", Pretendard, system-ui, sans-serif';
       const w = Math.ceil(ctx.measureText(r.label).width) + 14 * k;
       const mx = (ax + bx) / 2;

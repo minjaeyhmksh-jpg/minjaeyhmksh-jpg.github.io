@@ -110,9 +110,9 @@ test('화면 코드가 부르는 문구와 함수가 copy.js에 모두 있다', 
 
 test('더 필요한 예약은 어느 가게의 것인지 이름으로 말한다', () => {
   const m = A.copy.guest.meterOff;
-  assert.equal(m(1, 5, '카페 A'), '카페 A에 1명만 더 예약하면 5곳이 함께 열어요.');
-  assert.equal(m(3, 5, '식당 F'), '식당 F에 3명이 더 예약하면 5곳이 함께 열어요.');
-  assert.equal(m(7, 5, ''), '7명이 더 예약하면 5곳이 함께 열어요.');
+  assert.equal(m(1, 5, '카페 A'), '카페 A에 1명만 더 신청하면 5곳이 영업을 연장할 수 있어요.');
+  assert.equal(m(3, 5, '식당 F'), '식당 F에 3명이 더 신청하면 5곳이 영업을 연장할 수 있어요.');
+  assert.equal(m(7, 5, ''), '7명이 더 신청하면 5곳이 영업을 연장할 수 있어요.');
 });
 
 test('식당에 두는 안내지: 무료이고 못 가면 취소해 달라고 하고 가상이라고 쓴다', () => {
@@ -179,7 +179,7 @@ test('copy.js의 모든 문구: 예전 말, 쓰지 않는 말, 확정이 없다'
   assert.equal(g.move, '여기로 바꾸기');
   assert.equal(g.title, '예약이 모인 밤에만 함께 늦게 여는 가게들');
   assert.deepEqual(A.copy.timeline.map((s) => s.time + ' ' + s.name), ['16시 조건', '17시부터 예약', '20시 30분 결과', '다음 날 보고서']);
-  assert.equal(A.copy.result.effect(0, 5), '내 예약 한 건으로 0곳 → 5곳');
+  assert.equal(A.copy.result.effect(0, 5), '신청 전후, 연장 조건을 채운 가게 0곳 → 5곳');
   assert.equal(A.copy.result.other, '다른 가게에 예약했다면?');
   assert.equal(A.copy.other.title('카페 D', 0), '카페 D에 예약했다면 한 곳도 못 열어요');
   assert.equal(A.copy.result.more, '손님 한 명이 더 예약했다면?');
@@ -188,7 +188,7 @@ test('copy.js의 모든 문구: 예전 말, 쓰지 않는 말, 확정이 없다'
   assert.equal(A.copy.together.pledges + ' ' + 2 + A.copy.together.pledgesUnit, '예약 2건');
   assert.deepEqual([A.copy.report.path.promised, A.copy.report.path.came, A.copy.buyer.came], ['예약한 사람', '다녀간 손님', '예약하고 온 사람']);
   assert.match(g.rules, /무료예요\. 자리를 맡아 두는 예약은 아니고, 오늘 밤 가겠다는 표시예요\. 한 사람이 한 곳만 예약하고/);
-  assert.equal(A.copy.intro.diff[0], '보통 예약은 이미 여는 가게의 자리를 잡아요. 여기서는 예약이 모여야 가게들이 함께 늦게 열어요.');
+  assert.equal(A.copy.intro.diff[0], '신청은 한 곳에만 해요. 가게마다 신청 인원과 함께 열 이웃 수가 맞아야 영업을 연장해요.');
 });
 
 test('화면 파일과 README에 예전 단추 말과 예전 낱말이 없다', () => {

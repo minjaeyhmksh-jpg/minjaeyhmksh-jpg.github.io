@@ -653,12 +653,18 @@
       const shown = [];
       items.forEach((it) => { it.e.badge = false; });
       want.forEach((it) => {
-        const b = badgeBox(it);
-        const ok = b.x0 >= 0 && b.y0 >= 0 && b.x1 <= W && b.y1 <= H - pad.bottom &&
-          !stops.some((k) => meet(b, k, 1)) && !taken.some((k) => meet(b, k, 1)) && !shown.some((k) => meet(b, k, 1)) &&
-          (first(it) === 0 || !feet.some((f) => f.it !== it && meet(b, f.b, 0)));
-        it.e.badge = ok;
-        if (ok) shown.push(b);
+        const open = (b) => b.x0 >= 1 && b.y0 >= 1 && b.x1 <= W - 1 && b.y1 <= H - pad.bottom - 1 &&
+          !stops.some((k) => meet(b, k, 2)) && !taken.some((k) => meet(b, k, 2)) && !shown.some((k) => meet(b, k, 2)) &&
+          !feet.some((f) => f.it !== it && meet(b, f.b, 1));
+        for (const [dx,dy] of [[0,0],[18,18],[-18,18],[0,36],[13,5],[-13,5],[13,31],[-13,31],[28,-8],[-28,-8],[26,37],[-26,37],[0,-18],[0,54]]) {
+          const b = badgeBox({x:it.x+dx,y:it.y+dy});
+          if (!open(b)) continue;
+          it.e.badge = true;
+          it.e.dx=dx; it.e.dy=dy;
+          it.e.el.style.setProperty('--sign-x',dx+'px');
+          it.e.el.style.setProperty('--sign-y',dy+'px');
+          shown.push(b); break;
+        }
       });
       items.forEach((it) => it.e.el.classList.toggle('is-bare', !!it.e.dot && !it.e.badge));
     }
@@ -694,7 +700,7 @@
         if (e.off) return;
         const [x, y] = toPx(e.x, e.y);
         out.push({ x0: x - 6, y0: y - 6, x1: x + 6, y1: y + 6 });
-        if (e.dot && e.badge) out.push({ x0: x - BADGE.r, y0: y - BADGE.lift - BADGE.r, x1: x + BADGE.r, y1: y - BADGE.lift + BADGE.r });
+        if (e.dot && e.badge) out.push(badgeBox({x:x+(e.dx||0),y:y+(e.dy||0)}));
         if (e.lay) {
           out.push({ x0: x + e.lay.x0, y0: y + e.lay.y0, x1: x + e.lay.x1, y1: y + e.lay.y1 });
           out.push({ x0: x - 2, y0: y + e.lay.y1, x1: x + 2, y1: y });
