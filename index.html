@@ -3,6 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>
+// Keep old live room links valid while printed home-page QRs open the latest map.
+if (/^https?:$/.test(location.protocol) &&
+    !new URLSearchParams(location.hash.slice(1)).has('r') &&
+    new URLSearchParams(location.search).get('classic') !== '1') {
+  const next = new URL('./seongsu/', location.href);
+  next.search = location.search;
+  next.hash = location.hash;
+  location.replace(next.href);
+}
+</script>
 <title>골목점등 · 약속이 모인 밤에만 켜지는 골목</title>
 <meta name="description" content="가게가 조건을 걸고 손님은 QR로 ‘갈게요’를 눌러요. 20시 30분에 조건이 맞는 가게가 5곳 이상이면 그 가게들만 23시 30분까지 열어요.">
 <meta name="application-name" content="골목점등">
