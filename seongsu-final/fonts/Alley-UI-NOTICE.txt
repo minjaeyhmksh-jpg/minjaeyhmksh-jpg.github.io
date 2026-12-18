@@ -1,0 +1,24 @@
+Alley UI · web subset for 골목점등
+
+Source: Pretendard Variable 1.309, Kil Hyung-jin
+https://github.com/orioncactus/pretendard
+Source SHA-256: 9599f12fd42fc0bce1cd50b47a0c022e108d7aa64dd0d1bb0ed44f3282d900b4
+Copyright (c) 2021, Kil Hyung-jin (https://github.com/orioncactus/pretendard),
+with Reserved Font Name Pretendard.
+Original font metadata also credits Copyright © 2023 Kil Hyung-jin.
+
+Alley UI is a modified font for the Seongsu demo. The team retained characters used
+by the application, its station and street labels, Latin characters and numbers.
+It retained the variable weight axis, removed hinting, and renamed the family and
+named instances. The originating author does not sponsor or endorse the project.
+
+The modified font is licensed under the SIL Open Font License, Version 1.1.
+The complete terms are in Pretendard-OFL.txt and https://openfontlicense.org/.
+Distribute both notices with the modified font.
+
+제작 절차
+site에서 python -B tools/build_ui_font.py 로 생성한다.
+원본 파일은 재현용이다. 앱과 단일 실행판은 작은 alley-ui.woff2만 읽는다.
+화면이나 지도에 표시하는 이름이 바뀌면 글꼴을 다시 만들고 fonts/ui-chars.txt와
+node --test tests/font.test.js의 결과를 확인한다. 문구에 새 한글이 추가되면
+보조 글꼴도 tools/build_font.py로 갱신한다.
