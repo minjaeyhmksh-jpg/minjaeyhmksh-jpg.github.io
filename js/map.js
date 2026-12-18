@@ -25,6 +25,38 @@
       text: s.night ? '#A7A9AE' : '#6E6E73', ring: s.night ? 'rgba(243,242,238,.55)' : 'rgba(29,29,31,.55)'
     };
   }
+  // 역 표시: 노선 색의 둥근 배지와 흰 표시(2호선은 숫자 2, 수인분당선은 숫자 없이 흰 고리). 흰 2px 테두리라 낮과 밤의 지도 모두에서 읽힌다
+  const LINES = Object.freeze({
+    '성수역': Object.freeze({ colour: '#00A84D', mark: '2' }),
+    '뚝섬역': Object.freeze({ colour: '#00A84D', mark: '2' }),
+    '서울숲역': Object.freeze({ colour: '#F5A200', mark: '' })
+  });
+  const lineOf = (name) => (Object.prototype.hasOwnProperty.call(LINES, name) ? LINES[name] : null);
+  // 캔버스에 배지 하나. r은 노선 색 원의 반지름(흰 테두리 2px는 바깥에 더한다)
+  function stationBadge(c2d, x, y, line, r) {
+    c2d.save();
+    c2d.shadowColor = 'rgba(0,0,0,.18)';
+    c2d.shadowBlur = 3;
+    c2d.shadowOffsetY = 1;
+    c2d.fillStyle = '#FFFFFF';
+    c2d.beginPath(); c2d.arc(x, y, r + 2, 0, Math.PI * 2); c2d.fill();
+    c2d.restore();
+    c2d.save();
+    c2d.fillStyle = line.colour;
+    c2d.beginPath(); c2d.arc(x, y, r, 0, Math.PI * 2); c2d.fill();
+    c2d.fillStyle = '#FFFFFF';
+    c2d.strokeStyle = '#FFFFFF';
+    if (line.mark) {
+      c2d.textAlign = 'center';
+      c2d.textBaseline = 'middle';
+      c2d.font = '700 ' + Math.round(r * 1.3) + 'px ' + FONT;
+      c2d.fillText(line.mark, x, y + r * 0.07);
+    } else {
+      c2d.lineWidth = Math.max(1.6, r * 0.2);
+      c2d.beginPath(); c2d.arc(x, y, r * 0.42, 0, Math.PI * 2); c2d.stroke();
+    }
+    c2d.restore();
+  }
   // 지도의 이름과 출처는 앱의 글꼴로 쓴다(글꼴 파일에 지도 자료의 글자가 모두 들어 있다)
   const WIDTH = { 1: 18, 2: 13, 3: 8, 4: 5 };
   const FONT = '"Alley Sans", "Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif';
@@ -55,7 +87,7 @@
   const hits = (a, b, g) => a.x0 < b.x1 + g && b.x0 < a.x1 + g && a.y0 < b.y1 + g && b.y0 < a.y1 + g;
   const overlap = (a, b) => Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
   // items: [{ id, x, y, w, h, rank, must, prev }] (w나 h가 0이면 땅 점만)
-  // env: { W, H, bottom, blocks: [{ x0, y0, x1, y1, soft }], post, tail, foot }
+  // env: { W, H, bottom, blocks: [{ x0, y0, x1, y1, soft, w, plate }], post, tail, foot } (w: 덮는 넓이 1px²마다의 값, 없으면 0.5. plate: 판만 피하고 기둥은 지나간다)
   // 돌려주는 값: Map id -> { dot: true } 또는 { side, box, stem }
   function layout(items, env) {
     const bottom = env.bottom === undefined ? env.H : Math.min(env.H, env.bottom);
@@ -85,12 +117,12 @@
             const g = geometry(side, it, env);
             const b = g.box;
             if (b.x0 < GAP || b.y0 < GAP || b.x1 > env.W - GAP || b.y1 > bottom - GAP) return;
-            if (hard.some((k) => hits(b, k, GAP) || hits(g.stem, k, 0))) return;
+            if (hard.some((k) => hits(b, k, GAP) || (!k.plate && hits(g.stem, k, 0)))) return;
             if (placed.some((p) => hits(b, p.box, GAP) || hits(b, p.stem, GAP) || hits(g.stem, p.box, GAP))) return;
             const covered = feet.filter((f) => f.it !== it && hits(b, f.box, 0)).length;
             if (covered && !loose) return;
             let c = n * 10 + (it.prev === side ? -100 : 0) + covered * 200;
-            soft.forEach((k) => { c += overlap(b, k) * 0.5; });
+            soft.forEach((k) => { c += overlap(b, k) * (k.w || 0.5); });
             if (!best || c < best.c) best = { side, box: b, stem: g.stem, c };
           });
         });
@@ -124,7 +156,7 @@
       const g = geometry(it.prev, it, env);
       const b = g.box;
       if (b.x0 < GAP || b.y0 < GAP || b.x1 > env.W - GAP || b.y1 > bottom - GAP) return false;
-      if (hard.some((k) => hits(b, k, GAP) || hits(g.stem, k, 0))) return false;
+      if (hard.some((k) => hits(b, k, GAP) || (!k.plate && hits(g.stem, k, 0)))) return false;
       if (placed.some((p) => hits(b, p.box, GAP) || hits(b, p.stem, GAP) || hits(g.stem, p.box, GAP))) return false;
       placed.push(g);
       return true;
@@ -331,30 +363,40 @@
       c2d.textBaseline = 'middle';
       c2d.lineJoin = 'round';
       c2d.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const big = W >= 1700 ? 1.25 : 1;
+      // 발표장의 큰 화면에서는 이름표(1.5배)와 같은 크기로 쓴다
+      const big = W >= 1700 || (window.innerWidth >= 1700 && window.innerHeight >= 880) ? 1.5 : 1;
       c2d.font = '600 ' + Math.round(13 * big) + 'px ' + FONT;
       const dots = [...els.values()].filter((e) => !e.off).map((e) => { const [x, y] = toPx(e.x, e.y); return { x, y }; });
       const mark = ring ? toPx(ring.x, ring.y) : null;
       // 그림만 두는 낮은 띠 지도에서는 역 이름을 쓰지 않는다
+      // 역은 노선 배지와 그 옆의 이름. 범위의 가운데가 역이면 배지는 가운데 표시(js/mapview.js)가 들고, 여기서는 이름만 쓴다
       if (![...els.values()].some((e) => e.icon)) data.st.forEach((s) => {
         const [x, y] = toPx(s.x, s.y);
+        const line = lineOf(s.n);
+        const R = Math.round(8 * big) + 2;
+        const atMark = !!mark && Math.hypot(mark[0] - x, mark[1] - y) <= 3;
         const w = c2d.measureText(s.n).width;
-        const hit = (ty) => (mark && Math.hypot(mark[0] - x, mark[1] - y) > 3 && Math.abs(mark[0] - x) < w / 2 + 12 && Math.abs(mark[1] - ty) < 17) ||
-          dots.some((q) => Math.abs(q.x - x) < w / 2 + 13 && Math.abs(q.y - ty) < 20);
-        const up = hit(y + 15);
-        if (up && hit(y - 15)) return;
-        const ty = up ? y - 15 * big : y + 15 * big;
-        if (!free(x, up ? y - 8 : y + 8, w / 2 + 8, 20, { x0: x - w / 2 - 2, y0: Math.min(y - 4, ty - 8 * big), x1: x + w / 2 + 2, y1: Math.max(y + 4, ty + 8 * big), n: s.n })) return;
-        c2d.fillStyle = sky.text;
-        c2d.strokeStyle = sky.ground;
-        c2d.lineWidth = 3;
-        c2d.beginPath();
-        c2d.arc(x, y, 3.5, 0, Math.PI * 2);
-        c2d.stroke();
-        c2d.fill();
-        c2d.lineWidth = 4;
-        c2d.strokeText(s.n, x, ty);
-        c2d.fillText(s.n, x, ty);
+        const near = (x0, y0, x1, y1) => (mark && !atMark && mark[0] > x0 - 8 && mark[0] < x1 + 8 && mark[1] > y0 - 8 && mark[1] < y1 + 8) ||
+          dots.some((q) => q.x > x0 - 8 && q.x < x1 + 8 && q.y > y0 - 10 && q.y < y1 + 10);
+        const draw = (side) => {
+          const tx = x + side * (R + 5);
+          const x0 = side > 0 ? x - R : tx - w;
+          const x1 = side > 0 ? tx + w : x + R;
+          if (near(x0, y - R, x1, y + R)) return false;
+          if (!free((x0 + x1) / 2, y, (x1 - x0) / 2 + 6, R + 4, { x0: x0 - 2, y0: y - R, x1: x1 + 2, y1: y + R, n: s.n })) return false;
+          if (line && !atMark) stationBadge(c2d, x, y, line, R - 2);
+          c2d.textAlign = side > 0 ? 'left' : 'right';
+          c2d.fillStyle = sky.text;
+          c2d.strokeStyle = sky.ground;
+          c2d.lineWidth = 4;
+          c2d.strokeText(s.n, tx, y);
+          c2d.fillText(s.n, tx, y);
+          c2d.textAlign = 'center';
+          return true;
+        };
+        if (draw(1) || draw(-1)) return;
+        // 이름 쓸 자리가 없으면 배지만(가게 땅 점과 겹치지 않을 때)
+        if (line && !atMark && !near(x - R, y - R, x + R, y + R) && free(x, y, R + 2, R + 2, null)) stationBadge(c2d, x, y, line, R - 2);
       });
       if (cam.s < 0.55) return;
       c2d.font = '500 ' + Math.round(12 * big) + 'px ' + FONT;
@@ -528,7 +570,13 @@
         const ph = plate.offsetHeight / 2 + 4;
         fixed.push({ x0: px - pw, y0: py - ring.r * cam.s - ph, x1: px + pw, y1: py - ring.r * cam.s + ph });
       }
-      if (data) data.st.forEach((s) => fixed.push({ x0: X(s.x) - 24, y0: Y(s.y) - 8, x1: X(s.x) + 24, y1: Y(s.y) + 26, soft: true }));
+      if (data) data.st.forEach((s) => fixed.push({ x0: X(s.x) - 12, y0: Y(s.y) - 12, x1: X(s.x) + 62, y1: Y(s.y) + 12, soft: true }));
+      // 범위의 가운데가 역이면 그 노선 배지는 판도, 접힌 가게의 그림 배지도 덮지 않는다(바로 옆 가게의 가는 기둥만 지나갈 수 있다)
+      const mx = ring ? X(ring.x) : c.x;
+      const my = ring ? Y(ring.y) : c.y;
+      const mr = big() ? 15 : 12;
+      const mark = here && here.classList.contains('is-station') ? { x0: mx - mr, y0: my - mr, x1: mx + mr, y1: my + mr } : null;
+      if (mark) fixed.push(Object.assign({ plate: true }, mark));
       const env = { W, H, bottom: H - pad.bottom, blocks: fixed, post: { short: post('up'), tall: post('tall') }, tail: TAIL(), foot: FOOT };
       // 카메라는 그대로이고 내용만 바뀌는 동안(결과 장면에서 가게가 하나씩 켜질 때)은 이름표가 움직이지 않고 글자만 바뀐다
       // (DESIGN_SPEC 4). 잠잠해진 뒤에 한 번만 자리를 다시 고른다. 다만 바뀐 글자 때문에 판이 겹치거나 잘리면 바로 고른다
@@ -540,7 +588,15 @@
       }
       sorted = key;
       laid = key;
-      const got = layout(items, env);
+      let got = layout(items, env);
+      // 20시 30분: 접힌 채로 여는 가게의 불빛 배지는 이름표가 덮지 않는다. 덮이면 그 배지 자리를 막아 두고 한 번 더 고른다
+      const phase = phaseOf();
+      const placedOf = (g) => items.map((it) => g.get(it.id)).filter((r) => r && r.box);
+      const lit = items.filter((it) => got.get(it.id).dot && it.w && badgeOn(it.e, phase) && it.e.el.classList.contains('is-open')).map((it) => badgeBox(it));
+      if (lit.length && placedOf(got).some((r) => lit.some((b) => meet(b, r.box, 1) || meet(b, r.stem, 0)))) {
+        env.blocks = fixed.concat(lit);
+        got = layout(items, env);
+      }
       // 시험 도구가 읽는다(이름표가 무엇을 보고 자리를 골랐는지)
       host.mapLayout = { env, items: items.map((it) => ({ id: it.id, x: Math.round(it.x), y: Math.round(it.y), w: it.w, h: it.h, rank: it.rank, must: !!it.must, got: got.get(it.id).dot ? 'dot' : got.get(it.id).side })) };
       items.forEach((it) => {
@@ -554,9 +610,42 @@
         if (e.el.dataset.side !== e.side) e.el.dataset.side = e.side;
       });
       hits(items, got);
+      badges(items, got, fixed.filter((b) => !b.soft).concat(mark ? [mark] : []), phase);
       // 바탕에 쓴 역 이름은 그림만 남은 가게를 피한다. 그 가게가 바뀌었으면 바탕을 다시 그린다
-      const icons = all.filter((e) => e.dot).map((e) => e.el.dataset.id).sort().join();
+      const icons = all.filter((e) => e.dot).map((e) => e.el.dataset.id + (e.badge ? '+' : '')).sort().join();
       if (icons !== dotted) { dotted = icons; ask(); }
+      // 자리가 정해졌다: 광고 칩처럼 이름표를 피해야 하는 것이 다시 잰다(js/mapview.js)
+      if (on && typeof on.laid === 'function') on.laid();
+    }
+    // 접힌 가게의 그림 배지: 땅 점 위 3px의 22px 원(css/map.css의 .pin-shop.is-dot > .pin-glyph)
+    const BADGE = { r: 11, lift: 18 };
+    const meet = (a, b, g) => a.x0 < b.x1 + g && b.x0 < a.x1 + g && a.y0 < b.y1 + g && b.y0 < a.y1 + g;
+    const badgeBox = (it) => ({ x0: it.x - BADGE.r, y0: it.y - BADGE.lift - BADGE.r, x1: it.x + BADGE.r, y1: it.y - BADGE.lift + BADGE.r });
+    function phaseOf() { const app = host.closest ? host.closest('[data-phase]') : null; return app ? app.dataset.phase : ''; }
+    // 그 단계에서 접힌 가게가 배지를 두는지(css/map.css: 20시 30분에는 여는 가게만, 보고서에는 땅 점만)
+    function badgeOn(e, phase) {
+      const cls = e.el.classList;
+      return !cls.contains('is-tiny') && !!e.el.querySelector('.pin-glyph') && phase !== 'report' && (phase !== 'result' || cls.contains('is-open'));
+    }
+    // 배지는 이름표, 기둥, 남의 땅 점, 다른 배지, 역 배지, 지도 단추와 겹치지 않을 때만 둔다. 겹치면 땅 점만 남긴다(is-bare).
+    // 여는 가게, 내 예약과 내 가게, 앞선 가게의 배지가 먼저 자리를 얻는다. 여는 가게의 불빛 배지는 남의 땅 점은 덮을 수 있다
+    function badges(items, got, stops, phase) {
+      const taken = [];
+      items.forEach((it) => { const r = got.get(it.id); if (r && r.box) taken.push(r.box, r.stem); });
+      const feet = items.map((it) => ({ it, b: { x0: it.x - 4, y0: it.y - 4, x1: it.x + 4, y1: it.y + 4 } }));
+      const first = (it) => { const c = it.e.el.classList; return c.contains('is-open') ? 0 : c.contains('is-mine') || c.contains('is-own') ? 1 : 2; };
+      const want = items.filter((it) => it.e.dot && badgeOn(it.e, phase)).sort((p, q) => first(p) - first(q) || p.rank - q.rank);
+      const shown = [];
+      items.forEach((it) => { it.e.badge = false; });
+      want.forEach((it) => {
+        const b = badgeBox(it);
+        const ok = b.x0 >= 0 && b.y0 >= 0 && b.x1 <= W && b.y1 <= H - pad.bottom &&
+          !stops.some((k) => meet(b, k, 1)) && !taken.some((k) => meet(b, k, 1)) && !shown.some((k) => meet(b, k, 1)) &&
+          (first(it) === 0 || !feet.some((f) => f.it !== it && meet(b, f.b, 0)));
+        it.e.badge = ok;
+        if (ok) shown.push(b);
+      });
+      items.forEach((it) => it.e.el.classList.toggle('is-bare', !!it.e.dot && !it.e.badge));
     }
     // 접힌 점과 24px 핀의 누르는 자리(44px, DESIGN_SPEC 4). 둘이 겹치면 가운데에서 나눈다(touchAreas).
     // 자리는 판과 점의 자리가 바뀔 때만 다시 정한다. 카메라가 옮기면 함께 옮겨 가므로 그대로 맞다
@@ -590,6 +679,7 @@
         if (e.off) return;
         const [x, y] = toPx(e.x, e.y);
         out.push({ x0: x - 6, y0: y - 6, x1: x + 6, y1: y + 6 });
+        if (e.dot && e.badge) out.push({ x0: x - BADGE.r, y0: y - BADGE.lift - BADGE.r, x1: x + BADGE.r, y1: y - BADGE.lift + BADGE.r });
         if (e.lay) {
           out.push({ x0: x + e.lay.x0, y0: y + e.lay.y0, x1: x + e.lay.x1, y1: y + e.lay.y1 });
           out.push({ x0: x - 2, y0: y + e.lay.y1, x1: x + 2, y1: y });
@@ -930,6 +1020,6 @@
     return out;
   }
 
-  A.map = { mount, layout, holds, geometry, labelFree, touchAreas, TAP, SIDES: SIDE_NAMES, CREDIT: '© OpenStreetMap contributors' };
+  A.map = { mount, layout, holds, geometry, labelFree, touchAreas, TAP, LINES, lineOf, SIDES: SIDE_NAMES, CREDIT: '© OpenStreetMap contributors' };
   if (typeof module !== 'undefined') module.exports = A.map;
 })(globalThis.Alley = globalThis.Alley || {});

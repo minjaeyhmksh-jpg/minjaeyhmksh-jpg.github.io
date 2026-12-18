@@ -277,16 +277,18 @@
     ctx.fill();
     ctx.stroke();
     // 가운데의 작은 판
-    if (r.label && Math.hypot(bx - ax, by - ay) > 60) {
-      ctx.font = '500 12px "Alley Sans", "Pretendard Variable", Pretendard, system-ui, sans-serif';
-      const w = Math.ceil(ctx.measureText(r.label).width) + 14;
+    // 발표장의 큰 화면(css/map.css의 1700x880 미디어)에서는 이름표처럼 1.5배
+    const k = typeof window !== 'undefined' && window.innerWidth >= 1700 && window.innerHeight >= 880 ? 1.5 : 1;
+    if (r.label && Math.hypot(bx - ax, by - ay) > 60 * k) {
+      ctx.font = '500 ' + 12 * k + 'px "Alley Sans", "Pretendard Variable", Pretendard, system-ui, sans-serif';
+      const w = Math.ceil(ctx.measureText(r.label).width) + 14 * k;
       const mx = (ax + bx) / 2;
       const my = (ay + by) / 2;
       ctx.fillStyle = '#FFFFFF';
       ctx.strokeStyle = 'rgba(0,0,0,.20)';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      if (ctx.roundRect) ctx.roundRect(mx - w / 2, my - 10, w, 20, 10); else ctx.rect(mx - w / 2, my - 10, w, 20);
+      if (ctx.roundRect) ctx.roundRect(mx - w / 2, my - 10 * k, w, 20 * k, 10 * k); else ctx.rect(mx - w / 2, my - 10 * k, w, 20 * k);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = ink;

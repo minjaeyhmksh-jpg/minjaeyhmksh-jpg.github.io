@@ -47,7 +47,7 @@
       if (box && box.scrollTop > 0 && A.search && A.search.settle) A.search.settle(box, btn);
     });
     const el = h('li', { class: 'row', 'data-shop': d.id },
-      h('span', { class: 'row-icon' }, icon(d.trade)),
+      h('span', { class: 'row-icon' }, icon(d.trade, d.id)),
       h('div', { class: 'row-main' },
         h('p', { class: 'row-head' }, h('span', { class: 'row-name', text: d.label }), dist),
         review,

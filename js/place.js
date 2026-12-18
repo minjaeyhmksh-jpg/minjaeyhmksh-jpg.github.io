@@ -42,7 +42,7 @@
     C: Object.freeze({ n: 64, r: 4.3, words: Object.freeze(['소품', '선물', '문구', '엽서']), tags: Object.freeze(['술없이2차', '감성소품']) }),
     D: Object.freeze({ n: 212, r: 4.6, words: Object.freeze(['커피', '원두', '넓은 곳']), tags: Object.freeze(['술없이2차', '디카페인', '혼자작업']) }),
     E: Object.freeze({ n: 41, r: 4.4, words: Object.freeze(['디저트', '마카롱', '조용한 곳']), tags: Object.freeze(['술없이2차', '심야디저트', '조용한대화']) }),
-    F: Object.freeze({ n: 97, r: 4.2, words: Object.freeze(['식사', '국수', '국물']), tags: Object.freeze(['조용한대화', '술없이2차']) }),
+    F: Object.freeze({ n: 97, r: 4.2, words: Object.freeze(['식사', '숯불구이', '고기']), tags: Object.freeze(['조용한대화', '술없이2차']) }),
     G: Object.freeze({ n: 23, r: 4.1, words: Object.freeze(['소품', '그릇', '조용한 곳']), tags: Object.freeze(['감성소품', '술없이2차']) }),
     H: Object.freeze({ n: 12, r: 4.8, words: Object.freeze(['커피', '핸드드립', '조용한 곳']), tags: Object.freeze(['조용한대화', '디카페인', '혼자작업']) }),
     I: Object.freeze({ n: 75, r: 4.2, words: Object.freeze(['디저트', '빙수', '아이스크림']), tags: Object.freeze(['심야디저트', '술없이2차']) }),

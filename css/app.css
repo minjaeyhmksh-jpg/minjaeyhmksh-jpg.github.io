@@ -333,6 +333,8 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action
 }
 /* 휴대폰: 판이 낮아 마지막 한 줄이 버튼 줄 바로 위에 걸린다. 그 줄까지 흐려져 아래에 더 있는 것이 보이게 한다 */
 @media (max-width: 899.98px) { .panel-scroll[data-more] { --fade: 56px; } }
+/* 목록 칸이 줄 하나를 보이게 옮길 때(js/fx.js의 불꽃) 흐린 가장자리만큼 더 올린다 */
+.panel-scroll .row { scroll-margin-bottom: var(--fade, 0px); }
 .card, .sheet-body { scrollbar-width: thin; scrollbar-color: var(--hair-2) transparent; }
 /* 휴대폰의 판에는 막대를 두지 않는다 (흐림이 대신한다) */
 @media (max-width: 899.98px) {

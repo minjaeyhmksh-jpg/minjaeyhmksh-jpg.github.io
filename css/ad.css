@@ -23,4 +23,13 @@
 }
 .ad-note { font-size: var(--fs-12); line-height: 1.45; color: var(--text-2); text-wrap: pretty; word-break: keep-all; }
 .ad-offer[hidden], .ad-note[hidden] { display: none; }
+/* 지도 위의 같은 가게: 배지만 1.2배(판의 크기와 자리는 그대로), 판 오른쪽에 같은 칩. 칠하지 않고 잉크 글과 1px 선뿐이다 */
+.app[data-phase="pledge"] .pin-shop.is-ad .pin-glyph { transform: scale(1.2); }
+/* 접혀 땅 점 위에 뜬 작은 배지는 다른 가게와 같은 22px(크게 하면 이웃한 이름표에 닿는다. js/map.js가 22px로 잰다) */
+.app[data-phase="pledge"] .pin-shop.is-ad.is-dot .pin-glyph { transform: none; }
+.pin-ad { position: absolute; left: calc(100% + 4px); top: 50%; display: inline-flex; align-items: center; height: 18px; margin-top: -9px; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--r-full); background: var(--paper); box-shadow: var(--shadow); color: var(--ink); font-size: 11px; font-weight: 600; line-height: 1; letter-spacing: 0; white-space: nowrap; pointer-events: none; }
+.pin-ad[hidden] { display: none; }
+@media (min-width: 1700px) and (min-height: 880px) {
+  .pin-ad { left: calc(100% + 6px); height: 26px; margin-top: -13px; padding: 0 9px; font-size: 15px; }
+}
 .ad-owner { margin-top: var(--s-4); color: var(--text-2); word-break: keep-all; }

@@ -74,7 +74,7 @@
   white-space: nowrap;
 }
 .room-unit { margin-left: .06em; font-size: var(--fs-28); }
-.room-label { font-size: var(--fs-16); font-weight: var(--w-label); color: var(--text-2); }
+.room-label { font-size: var(--fs-16); font-weight: var(--w-label); color: var(--text-2); white-space: nowrap; word-break: keep-all; }
 
 /* ---------- 큰 QR 판 ---------- */
 /* 한 줄의 안내, 종이 네모 위의 QR, 두 숫자. 꾸밈은 없다 */

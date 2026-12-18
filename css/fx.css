@@ -1,57 +1,99 @@
 /* fx: the moving shop pictures (FACTS_ADD A17). Only transform and opacity move. */
 
-/* ---------- the picture and its three states ---------- */
-.fx { overflow: visible; }
+/* ---------- the palette of the pictures ----------
+   The colours live inside the pictures only; the interface keeps its ink, paper and one lamp colour.
+   Warm and a little muted so that they sit on the beige day map, on white rows and on the dark night map;
+   fire may be vivid. At most three fills a picture plus ink. */
+.fx {
+  --fx-cream: oklch(0.96 0.025 85);
+  --fx-butter: oklch(0.88 0.1 88);
+  --fx-latte: oklch(0.72 0.075 62);
+  --fx-coffee: oklch(0.47 0.06 50);
+  --fx-clay: oklch(0.74 0.085 48);
+  --fx-pink: oklch(0.85 0.065 12);
+  --fx-berry: oklch(0.62 0.16 24);
+  --fx-mint: oklch(0.87 0.06 165);
+  --fx-sage: oklch(0.74 0.075 148);
+  --fx-celadon: oklch(0.82 0.05 178);
+  --fx-steel: oklch(0.8 0.018 240);
+  --fx-glass: oklch(0.94 0.02 220);
+  --fx-iron: oklch(0.42 0.015 55);
+  --fx-ash: oklch(0.3 0.012 55);
+  --fx-meat: oklch(0.64 0.11 28);
+  --fx-fire: oklch(0.73 0.18 52);
+  --fx-core: oklch(0.9 0.13 92);
+  overflow: visible;
+}
 .fx .fx-ink { stroke: currentColor; }
-.fx .fx-meat { fill: var(--surface); stroke: currentColor; }
-.fx .fx-fire { fill: var(--lamp); stroke: none; }
-.fx .fx-steam { stroke: var(--lamp); stroke-width: 2; }
-.fx .fx-glow { fill: var(--lamp); stroke: none; }
-.fx .fx-coal { stroke: currentColor; stroke-width: 3; }
+.fx .fx-flat { stroke: none; }
+.fx .c-cream { fill: var(--fx-cream); }
+.fx .c-butter { fill: var(--fx-butter); }
+.fx .c-latte { fill: var(--fx-latte); }
+.fx .c-coffee { fill: var(--fx-coffee); }
+.fx .c-clay { fill: var(--fx-clay); }
+.fx .c-pink { fill: var(--fx-pink); }
+.fx .c-berry { fill: var(--fx-berry); }
+.fx .c-mint { fill: var(--fx-mint); }
+.fx .c-sage { fill: var(--fx-sage); }
+.fx .c-celadon { fill: var(--fx-celadon); }
+.fx .c-steel { fill: var(--fx-steel); }
+.fx .c-glass { fill: var(--fx-glass); }
+.fx .c-iron { fill: var(--fx-iron); }
+.fx .c-ash { fill: var(--fx-ash); }
+.fx .c-meat { fill: var(--fx-meat); }
+.fx .c-fire { fill: var(--fx-fire); stroke: none; }
+.fx .c-core { fill: var(--fx-core); stroke: none; }
+.fx .fx-drop { stroke: none; }
+.fx .fx-steam { stroke: var(--fx-steam, var(--text-2)); stroke-width: 1.75; fill: none; }
+.fx .fx-glow { fill: var(--fx-fire); stroke: none; opacity: 0; }
+.fx .fx-lamp { fill: var(--fx-butter); }
+.fx .fx-spk { stroke: var(--fx-fire); stroke-width: 1.75; fill: none; }
 
 .fx .fx-flame,
 .fx .fx-steam,
 .fx .fx-spark,
 .fx .fx-coal,
-.fx .fx-glow {
+.fx .fx-glow,
+.fx .fx-drop,
+.fx .fx-bob {
   transform-box: fill-box;
   transform-origin: 50% 100%;
 }
-.fx .fx-spark { transform-origin: 50% 50%; }
+.fx .fx-spark, .fx .fx-glow { transform-origin: 50% 50%; }
+/* the sprig sways from where it leaves the vase */
+.fx .fx-sway { transform-box: view-box; transform-origin: 24px 16px; }
 
-/* off: grey line drawing; flames, steam and sparkles hidden; charcoal dark */
+/* off: calm. The colours are there, nothing moves, no fire, no steam */
 .fx.is-off { color: var(--text-2); }
-.fx.is-off .fx-fire,
-.fx.is-off .fx-steam,
-.fx.is-off .fx-glow { opacity: 0; }
+.fx.is-off .fx-lit,
+.fx.is-warm .fx-lit:not(.fx-keep) { opacity: 0; }
 
-/* warm: one small ember glow or one thin steam curl, one slow pulse */
+/* warm: a little life, one slow motion. Reservations are gathering */
 .fx.is-warm { color: var(--text); }
-.fx.is-warm .fx-fire,
-.fx.is-warm .fx-steam,
-.fx.is-warm .fx-glow { opacity: 0; }
-.fx.is-warm .fx-coal { stroke: var(--lamp); animation: fx-pulse 2.4s ease-in-out infinite; }
-.fx.is-warm .fx-keep { opacity: .5; animation: fx-pulse 2.4s ease-in-out infinite; }
-.fx.is-warm .fx-steam.fx-keep { stroke-width: 1.5; }
-/* the candle only glows on its wick; the lamp only gives a faint light */
-.fx.is-warm .fx-flame.fx-keep { transform: scale(.32); }
-.fx.is-warm .fx-glow.fx-keep { animation: fx-glow-warm 2.4s ease-in-out infinite; }
-/* warm is a small living fire: reservations are gathering. Flames stay low and flicker and one
-   steam curl rises slowly. The full fire is kept for a shop that opens tonight */
-.fx-food.is-warm .fx-flame,
-.fx-dessert.is-warm .fx-flame.fx-keep { opacity: .85; animation: fx-flame-low var(--fx-d, 1.3s) ease-in-out var(--fx-p, 0s) infinite; }
-.fx-cafe.is-warm .fx-steam.fx-keep { animation: fx-steam 2.6s ease-in-out infinite; }
+.fx.is-warm .fx-flame.fx-keep { opacity: .9; animation: fx-flame-low var(--fx-d, 1.3s) ease-in-out var(--fx-p, 0s) infinite; }
+.fx.is-warm .fx-coal.fx-keep { animation: fx-pulse 2.4s ease-in-out infinite; }
+.fx.is-warm .fx-steam.fx-keep { animation: fx-steam 2.4s ease-in-out infinite; }
+.fx.is-warm .fx-spark.fx-keep { animation: fx-spark 2.4s ease-in-out infinite; }
+.fx.is-warm .fx-drop.fx-keep { animation: fx-drop 2.4s ease-in infinite; }
+.fx.is-warm .fx-sway.fx-keep { animation: fx-sway 2.4s ease-in-out infinite; }
+.fx.is-warm .fx-bob.fx-keep { animation: fx-bob 2.4s ease-in-out infinite; }
+.fx.is-warm .fx-lamp.fx-keep { animation: fx-glow-warm 2.4s ease-in-out infinite; }
 
-/* on: full motion, each part on its own period and phase */
+/* on: full life, each part on its own period and phase */
 .fx.is-on { color: var(--text); }
-.fx.is-on .fx-coal { stroke: var(--lamp); animation: fx-pulse var(--fx-d, 1.9s) ease-in-out var(--fx-p, 0s) infinite; }
 .fx.is-on .fx-flame { animation: fx-flame var(--fx-d, 1.3s) ease-in-out var(--fx-p, 0s) infinite; }
+.fx.is-on .fx-coal { animation: fx-pulse var(--fx-d, 1.9s) ease-in-out var(--fx-p, 0s) infinite; }
 .fx.is-on .fx-steam { animation: fx-steam var(--fx-d, 2s) ease-in-out var(--fx-p, 0s) infinite; }
 .fx.is-on .fx-spark { animation: fx-spark var(--fx-d, 1.8s) ease-in-out var(--fx-p, 0s) infinite; }
-.fx.is-on .fx-glow { opacity: .28; animation: fx-glow var(--fx-d, 1.9s) ease-in-out var(--fx-p, 0s) infinite; }
+.fx.is-on .fx-drop { animation: fx-drop var(--fx-d, 1.8s) ease-in var(--fx-p, 0s) infinite; }
+.fx.is-on .fx-sway { animation: fx-sway var(--fx-d, 2.4s) ease-in-out var(--fx-p, 0s) infinite; }
+.fx.is-on .fx-bob { animation: fx-bob var(--fx-d, 2s) ease-in-out var(--fx-p, 0s) infinite; }
+.fx.is-on .fx-glow { animation: fx-glow var(--fx-d, 2.2s) ease-in-out var(--fx-p, 0s) infinite; }
 
-/* the moment of the result: the picture catches fire */
+/* the moment of the result: the picture catches fire and throws a few sparks, once */
 .fx.is-igniting { animation: fx-ignite 520ms var(--ease) var(--fx-in, 0ms) both; transform-box: fill-box; transform-origin: 50% 70%; }
+.fx-burst { pointer-events: none; }
+.fx-burst .fx-spk { stroke: var(--fx-fire, currentColor); stroke-width: 1.75; stroke-linecap: round; fill: none; opacity: 0; transform-box: fill-box; transform-origin: 50% 100%; animation: fx-burst 620ms cubic-bezier(.2, .7, .3, 1) var(--fx-in, 0ms) both; }
 
 @keyframes fx-flame {
   0%, 100% { transform: scaleY(1) skewX(0deg); opacity: .95; }
@@ -60,35 +102,59 @@
   80% { transform: scaleY(1.06) skewX(-2deg); opacity: 1; }
 }
 @keyframes fx-flame-low {
-  0%, 100% { transform: scale(.5, .46) skewX(0deg); opacity: .8; }
-  30% { transform: scale(.5, .58) skewX(-5deg); opacity: .95; }
-  55% { transform: scale(.5, .4) skewX(3deg); opacity: .7; }
-  80% { transform: scale(.5, .52) skewX(-2deg); opacity: .9; }
+  0%, 100% { transform: scale(.55, .5) skewX(0deg); opacity: .8; }
+  30% { transform: scale(.55, .62) skewX(-5deg); opacity: .95; }
+  55% { transform: scale(.55, .44) skewX(3deg); opacity: .7; }
+  80% { transform: scale(.55, .56) skewX(-2deg); opacity: .9; }
 }
 @keyframes fx-steam {
   0% { transform: translateY(3px); opacity: 0; }
   35% { opacity: .9; }
-  100% { transform: translateY(-5px); opacity: 0; }
+  100% { transform: translateY(-4px); opacity: 0; }
 }
 @keyframes fx-spark {
-  0%, 100% { transform: scale(.35); opacity: .2; }
-  50% { transform: scale(1); opacity: 1; }
+  0%, 100% { transform: scale(.35) rotate(0deg); opacity: .25; }
+  50% { transform: scale(1) rotate(45deg); opacity: 1; }
 }
 @keyframes fx-pulse {
-  0%, 100% { opacity: .45; }
+  0%, 100% { opacity: .55; }
   50% { opacity: 1; }
 }
 @keyframes fx-glow {
-  0%, 100% { opacity: .18; }
-  50% { opacity: .34; }
+  0%, 100% { opacity: .16; transform: scale(.94); }
+  50% { opacity: .3; transform: scale(1.04); }
 }
 @keyframes fx-glow-warm {
-  0%, 100% { opacity: .06; }
-  50% { opacity: .16; }
+  0%, 100% { opacity: .15; }
+  50% { opacity: .35; }
+}
+@keyframes fx-drop {
+  0% { transform: translateY(-1px); opacity: 0; }
+  20% { opacity: 1; }
+  80% { transform: translateY(4px); opacity: 1; }
+  100% { transform: translateY(5px); opacity: 0; }
+}
+@keyframes fx-sway {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(4deg); }
+}
+@keyframes fx-bob {
+  0%, 62%, 100% { transform: translateY(0); }
+  76% { transform: translateY(-1.6px); }
+  88% { transform: translateY(.3px); }
 }
 @keyframes fx-ignite {
   from { opacity: 0; transform: scale(.9); }
   to { opacity: 1; transform: scale(1); }
+}
+@keyframes fx-burst {
+  0% { opacity: 0; transform: translateY(2px) scaleY(.4); }
+  25% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-4px) scaleY(1); }
+}
+@keyframes fx-pop {
+  0%, 100% { transform: scale(1); }
+  45% { transform: scale(1.12); }
 }
 
 /* ---------- where it shows ---------- */
@@ -98,11 +164,11 @@
 /* wide screens have room: the pictures are a little larger there */
 @media (min-width: 600px) { .rows { --row-pic: 36px; } }
 
-/* (b) the shop card: larger */
+/* (b) the shop card: larger, with finer lines */
 .fx-card { flex: none; display: grid; place-items: center; width: 72px; height: 72px; margin-right: var(--s-1); }
 .card-head > .fx-card + .card-name { flex: 1; }
 .fx-card .fx { width: 72px; height: 72px; }
-.fx-card .fx .fx-ink, .fx-card .fx .fx-meat { stroke-width: 1.5; }
+.fx-card .fx .fx-ink { stroke-width: 1.5; }
 
 /* (d) result lists: a small picture before each name */
 .open-list > li:has(> .fx-mark),
@@ -111,15 +177,25 @@
 .fx-mark { flex: none; display: grid; place-items: center; width: 28px; height: 28px; }
 .fx-mark .fx { width: 28px; height: 28px; }
 
+/* small sizes: fine parts give way so that the picture still reads at 20 and 28 px */
+.pin-glyph .fx .fx-detail,
+.fx-mark .fx .fx-detail,
+.fx-small .fx-detail { display: none; }
+@media (max-width: 599px) { .row-icon .fx .fx-detail { display: none; } }
+/* the heavier line of a small picture */
+.pin-glyph .fx .fx-ink, .fx-small .fx-ink { stroke-width: 2.4; }
+
 /* map pins: same size and place as before; an open shop's picture burns */
-.pin-shop.is-open .fx { color: var(--text); }
-.pin-shop.is-open .fx .fx-fire,
-.pin-shop.is-open .fx .fx-steam { opacity: 1; }
-.pin-shop.is-open .fx .fx-glow { opacity: .28; }
-.pin-shop.is-open .fx .fx-coal { stroke: var(--lamp); }
+.pin-shop.is-open .fx { color: var(--ink); --fx-steam: var(--ink); }
+.pin-shop.is-open .fx .fx-lit { opacity: 1; }
+.pin-shop.is-open .fx .fx-glow { opacity: 0; }
 .pin-shop.is-open .fx .fx-flame { animation: fx-flame var(--fx-d, 1.3s) ease-in-out var(--fx-p, 0s) infinite; }
+.pin-shop.is-open .fx .fx-coal { animation: fx-pulse var(--fx-d, 1.9s) ease-in-out var(--fx-p, 0s) infinite; }
 .pin-shop.is-open .fx .fx-spark { animation: fx-spark var(--fx-d, 1.8s) ease-in-out var(--fx-p, 0s) infinite; }
 .pin-shop.is-open .fx .fx-steam { animation: fx-steam var(--fx-d, 2s) ease-in-out var(--fx-p, 0s) infinite; }
+.pin-shop.is-open .fx .fx-drop { animation: fx-drop var(--fx-d, 1.8s) ease-in var(--fx-p, 0s) infinite; }
+.pin-shop.is-open .fx .fx-sway { animation: fx-sway var(--fx-d, 2.4s) ease-in-out var(--fx-p, 0s) infinite; }
+.pin-shop.is-open .fx .fx-bob { animation: fx-bob var(--fx-d, 2s) ease-in-out var(--fx-p, 0s) infinite; }
 
 /* (c) the ember at the tip of a row's meter */
 .meter .sq { position: relative; }
@@ -138,15 +214,31 @@
 .fx-ember svg { display: block; width: 12px; height: 16px; overflow: visible; }
 .fx-ember .fx-ember-dot { fill: var(--lamp); stroke: none; animation: fx-pulse 2.4s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 50%; }
 .fx-ember .fx-ember-flame { fill: var(--lamp); stroke: var(--surface); stroke-width: 1.5; opacity: 0; transform-box: fill-box; transform-origin: 50% 100%; transform: scaleY(.4); transition: opacity var(--t-mid) var(--ease), transform var(--t-slow) var(--ease); }
+/* one short of the number: a small lively flame */
+.fx-ember.is-hot { transform: translateY(2px) scale(.8); }
+.fx-ember.is-hot .fx-ember-dot { opacity: 0; animation: none; }
+.fx-ember.is-hot .fx-ember-flame { opacity: 1; transform: scaleY(.72); animation: fx-flame-hot 1.1s ease-in-out infinite; }
+/* at the number: the full flame */
 .fx-ember.is-full { transform: translateY(1px) scale(1); }
 .fx-ember.is-full .fx-ember-dot { opacity: 0; animation: none; }
 .fx-ember.is-full .fx-ember-flame { opacity: 1; transform: scaleY(1); animation: fx-flame 1.5s ease-in-out infinite; }
+.fx-ember .fx-burst .fx-spk { stroke: var(--lamp); stroke-width: 1.5; }
+@keyframes fx-flame-hot {
+  0%, 100% { transform: scaleY(.66) skewX(0deg); opacity: .9; }
+  35% { transform: scaleY(.8) skewX(-6deg); opacity: 1; }
+  70% { transform: scaleY(.6) skewX(4deg); opacity: .85; }
+}
+
+/* (e) a count next to a picture pops once when it changes */
+.row-count.fx-pop { display: inline-block; animation: fx-pop 180ms var(--ease); }
 
 /* ---------- less movement: nothing moves; the on state is just lit ---------- */
 @media (prefers-reduced-motion: reduce) {
-  .fx *, .fx, .fx-ember, .fx-ember * { animation: none !important; transition: none !important; }
-  .fx.is-on .fx-glow, .pin-shop.is-open .fx .fx-glow { opacity: .28; }
-  .fx.is-warm .fx-coal, .fx.is-warm .fx-keep { opacity: .8; }
-  .fx.is-warm .fx-glow.fx-keep { opacity: .12; }
-  .fx-food.is-warm .fx-flame, .fx-dessert.is-warm .fx-flame.fx-keep { opacity: .8; transform: scale(.5); }
+  .fx *, .fx, .fx-ember, .fx-ember *, .row-count.fx-pop { animation: none !important; transition: none !important; }
+  .fx-burst { display: none; }
+  .fx.is-on .fx-glow { opacity: .24; }
+  .fx.is-warm .fx-coal.fx-keep, .fx.is-warm .fx-steam.fx-keep, .fx.is-warm .fx-spark.fx-keep, .fx.is-warm .fx-drop.fx-keep { opacity: .8; }
+  .fx.is-warm .fx-lamp.fx-keep { opacity: .25; }
+  .fx.is-warm .fx-flame.fx-keep { opacity: .85; transform: scale(.55); }
+  .fx-ember.is-hot .fx-ember-flame { transform: scaleY(.72); }
 }

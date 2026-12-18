@@ -111,9 +111,10 @@
   }
 
   // 이 서비스만의 작은 글리프 한 벌: 24 격자, 선 1.5, 둥근 이음. 모서리는 표지(ㄱ)처럼 곧게 꺾고 끝만 둥글다
-  function icon(kind) {
+  // 가게 그림에는 가게 id를 함께 넘긴다(가게마다 제 그림. id가 없으면 업종 그림)
+  function icon(kind, id) {
     // fx: 업종 그림은 움직이는 그림(js/fx.js)으로 그린다
-    if (A.fx && A.fx.picture && A.fx.KINDS.indexOf(kind) >= 0) return A.fx.picture(kind, 'off');
+    if (A.fx && A.fx.picture && A.fx.KINDS.indexOf(kind) >= 0) return A.fx.picture(kind, 'off', id);
     const paths = {
       minus: 'M6 12h12',
       plus: 'M6 12h12M12 6v12',

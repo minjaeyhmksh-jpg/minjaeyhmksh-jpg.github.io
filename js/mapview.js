@@ -11,6 +11,8 @@
   const PIN = { w: 24, h: 24 };
   // 16시에는 '10명이면 열어요'처럼 글이 길다
   const WIDE = 28;
+  // 처음 나타날 때: 핀마다 40ms 간격, 하나는 320ms (css/map.css의 pin-rise와 같은 값)
+  const RISE = Object.freeze({ step: 40, ms: 320 });
 
   function h(tag, cls, text) {
     const el = document.createElement(tag);
@@ -47,12 +49,29 @@
       center(x, y) { on.onCenter(x, y); },
       radius(m) { on.onRadius(m); },
       radiusEnd() { if (state) frame('edit', 320); },
+      // 이름표와 배지의 자리가 정해질 때마다 광고 칩을 다시 잰다(자리가 늦게 정해져도 칩이 배지와 겹치지 않게)
+      laid() { if (state) chips(); },
       moved() { if (!touched) { touched = true; on.onStray(); } }
     });
     host.tabIndex = 0;
     host.setAttribute('role', 'group');
     const centre = h('span', 'map-centre');
-    centre.append(h('span', 'map-centre-dot'));
+    // 범위의 가운데가 역이면 가운데 표시가 그 역의 노선 배지가 된다(길의 점선은 그대로 여기서 시작한다)
+    const badge = h('span', 'st-badge');
+    badge.setAttribute('aria-hidden', 'true');
+    centre.append(h('span', 'map-centre-dot'), badge);
+    function stationAt(x, y) {
+      const st = P().stations ? P().stations(mapData()).find((s) => s.x === x && s.y === y) : null;
+      return st && A.map.lineOf ? A.map.lineOf(st.name) : null;
+    }
+    function centreLook(x, y) {
+      const line = stationAt(x, y);
+      centre.classList.toggle('is-station', !!line);
+      if (!line) return;
+      badge.style.setProperty('--line', line.colour);
+      text(badge, line.mark);
+      badge.classList.toggle('is-ring', !line.mark);
+    }
 
     const small = () => window.innerWidth < 600;
     const large = () => window.innerWidth >= 1700 && window.innerHeight >= 880;
@@ -81,18 +100,27 @@
         el.type = 'button';
         el.dataset.id = shop.id;
         const glyph = h('span', 'pin-glyph');
-        glyph.append(A.dom.icon(shop.trade));
+        glyph.append(A.dom.icon(shop.trade, shop.id));
         const name = h('span', 'pin-name');
         const num = h('span', 'pin-num num');
         el.append(glyph, name, num, h('span', 'pin-post'), h('span', 'pin-foot'));
+        // 예시 광고의 가게(js/ad.js): 지도에서도 배지가 조금 크고, 옆에 목록과 같은 '광고 · 예시' 칩. 판의 크기는 그대로다
+        let chip = null;
+        if (A.ad && A.ad.isAd(shop.id)) {
+          el.classList.add('is-ad');
+          chip = h('span', 'pin-ad', T().ad.chip);
+          chip.setAttribute('aria-hidden', 'true');
+          chip.hidden = true;
+          el.append(chip);
+        }
         el.addEventListener('click', () => { if (p.tap) on.onShop(shop.id); });
-        p = { el, glyph, name, trade: shop.trade, num, tap: false };
+        p = { el, glyph, name, trade: shop.trade, num, tap: false, chip };
         pins.set(id, p);
       }
       p.tap = info.tap;
       text(p.name, info.top);
       // 내 가게의 업종은 조건 화면에서 바뀐다
-      if (p.trade !== shop.trade) { p.trade = shop.trade; p.glyph.replaceChildren(A.dom.icon(shop.trade)); }
+      if (p.trade !== shop.trade) { p.trade = shop.trade; p.glyph.replaceChildren(A.dom.icon(shop.trade, shop.id)); }
       text(p.num, info.num);
       const look = dimOf(shop.id, search);
       // 찾은 가게는 휴대폰에서도 그림 핀으로 접지 않고 이름표를 지킨다
@@ -112,6 +140,41 @@
       // 휴대폰에서는 내 예약과 아직 예약이 모자란 가게가 판을 지킨다
       const keepPlate = info.open || info.mine || info.own || look === 'match' || (look !== 'dim' && (info.seen || (small() && phase === 'pledge' && !info.full)));
       map.pin(id, p.el, at.x, at.y, info.tiny ? {} : Object.assign({ rank: info.rank, must: !!keepPlate }, sizeOf(info, phase)));
+    }
+    // 광고 칩은 예약 단계에서만, 다른 이름표나 지도 단추와 겹치지 않을 때만 보인다(겹치면 큰 배지만 남는다)
+    let chipFrame = 0;
+    function chips() {
+      if (chipFrame || typeof requestAnimationFrame !== 'function') return;
+      chipFrame = requestAnimationFrame(() => requestAnimationFrame(() => {
+        chipFrame = 0;
+        const box = host.getBoundingClientRect();
+        const others = [...host.querySelectorAll('.pin-shop')].concat([...host.parentNode.querySelectorAll('.map-tools > button, .caption, .map-credit')]);
+        pins.forEach((p) => {
+          if (!p.chip) return;
+          const cls = p.el.classList;
+          const may = state && state.phase === 'pledge' && !cls.contains('is-dot') && !cls.contains('is-tiny') && !cls.contains('is-dim') && !cls.contains('is-flying');
+          if (!may) { p.chip.hidden = true; return; }
+          p.chip.hidden = false;
+          const r = p.chip.getBoundingClientRect();
+          const out = r.left < box.left + 4 || r.right > box.right - 4 || r.top < box.top + 4 || r.bottom > box.bottom - 4;
+          const hit = out || others.some((o) => {
+            if (o === p.el) return false;
+            const q = o.classList.contains('is-dot') && o.querySelector('.pin-glyph') ? o.querySelector('.pin-glyph').getBoundingClientRect() : o.getBoundingClientRect();
+            return q.width > 0 && q.left < r.right + 2 && q.right > r.left - 2 && q.top < r.bottom + 2 && q.bottom > r.top - 2;
+          });
+          p.chip.hidden = hit;
+        });
+      }));
+    }
+    // 지도가 처음 보일 때 한 번만: 핀이 40ms씩 차례로 6px 올라오며 나타난다(css/map.css의 is-rise). 다시 그릴 때는 하지 않는다
+    let risen = false;
+    function rise(ids, reduced) {
+      if (risen || !ids.length) return;
+      risen = true;
+      if (reduced) return;
+      const els = ids.map((id) => pins.get(id)).filter(Boolean).map((p) => p.el);
+      els.forEach((el, i) => { el.style.setProperty('--rise', String(i)); el.classList.add('is-rise'); });
+      if (typeof setTimeout === 'function') setTimeout(() => els.forEach((el) => el.classList.remove('is-rise')), RISE.step * els.length + RISE.ms + 80);
     }
     function keep(ids) {
       map.ids.forEach((id) => { if (ids.indexOf(id) < 0) map.unpin(id); });
@@ -199,12 +262,15 @@
       // 넓은 화면에서는 원 위의 작은 판에 범위와 걷는 시간을 쓴다(휴대폰에서는 범위 단추에 있다)
       const label = !small() && ['intro', 'condition', 'pledge'].indexOf(s.phase) >= 0 ? T().place.radius(p.r) + ' · ' + T().place.walk(P().minutes(p.r)) : '';
       map.ring(kind === 'start' ? null : { x: p.cx, y: p.cy, r: p.r, edit: kind === 'edit', label });
+      centreLook(p.cx, p.cy);
       map.here(kind === 'edit' || kind === 'shops' ? centre : null);
       const ids = [];
       if (kind === 'edit' || kind === 'shops') {
         s.shops.forEach((shop, i) => { shopPin(shop, infoOf(shop, i), s.phase); ids.push('shop:' + shop.id); });
       }
       keep(ids);
+      chips();
+      rise(ids, !!v.reduced);
       // 손으로 옮긴 뒤에도 지도 단추와 알약은 피한다(이름표는 손을 뗀 뒤에만 자리를 바꾼다)
       map.avoid(controls());
       map.links(playing ? s.shops.map((shop) => ({ id: shop.id, x: spots[shop.id].x, y: spots[shop.id].y, on: !playing.out[shop.id] && !playing.done })) : []);
@@ -268,6 +334,6 @@
     };
   }
 
-  A.mapview = { mount, found, dimOf };
+  A.mapview = { mount, found, dimOf, RISE };
   if (typeof module !== 'undefined') module.exports = A.mapview;
 })(globalThis.Alley = globalThis.Alley || {});
