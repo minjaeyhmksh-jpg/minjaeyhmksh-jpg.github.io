@@ -111,6 +111,8 @@
           el.classList.add('is-ad');
           chip = h('span', 'pin-ad', T().ad.chip);
           chip.setAttribute('aria-hidden', 'true');
+          // 같은 가게 그림을 재사용하고 업종이 바뀌면 아래에서 함께 갱신한다.
+          chip.prepend(glyph.firstElementChild.cloneNode(true));
           chip.hidden = true;
           el.append(chip);
         }
@@ -121,7 +123,11 @@
       p.tap = info.tap;
       text(p.name, info.top);
       // 내 가게의 업종은 조건 화면에서 바뀐다
-      if (p.trade !== shop.trade) { p.trade = shop.trade; p.glyph.replaceChildren(A.dom.icon(shop.trade, shop.id)); }
+      if (p.trade !== shop.trade) {
+        p.trade = shop.trade;
+        p.glyph.replaceChildren(A.dom.icon(shop.trade, shop.id));
+        if (p.chip) p.chip.firstElementChild.replaceWith(p.glyph.firstElementChild.cloneNode(true));
+      }
       text(p.num, info.num);
       const look = dimOf(shop.id, search);
       // 찾은 가게는 휴대폰에서도 그림 핀으로 접지 않고 이름표를 지킨다
@@ -135,35 +141,46 @@
       // 누를 수 없는 동안에는 단추가 아니라 그림이다
       attr(p.el, 'role', info.tap ? null : 'img');
       attr(p.el, 'tabindex', info.tap ? null : '-1');
-      attr(p.el, 'aria-label', info.label);
+      attr(p.el, 'aria-label', p.chip && phase === 'pledge' ? info.label + ', ' + T().ad.chip : info.label);
       attr(p.el, 'aria-hidden', info.tiny ? 'true' : null);
       const at = spots[shop.id];
       // 휴대폰에서는 내 예약과 아직 예약이 모자란 가게가 판을 지킨다
       const keepPlate = info.open || info.mine || info.own || look === 'match' || (look !== 'dim' && (info.seen || (small() && phase === 'pledge' && !info.full)));
       map.pin(id, p.el, at.x, at.y, info.tiny ? {} : Object.assign({ rank: info.rank, must: !!keepPlate }, sizeOf(info, phase)));
     }
-    // 광고 칩은 예약 단계에서만, 다른 이름표나 지도 단추와 겹치지 않을 때만 보인다(겹치면 큰 배지만 남는다)
+    // 가게 순서와 지도 위치를 바꾸지 않고 광고 칩만 빈 공간에 놓는다.
+    // 화면이 좁아지면 점 옆에 작은 상품 그림도 붙인다. 빈자리가 없으면 목록에서 확인한다.
     let chipFrame = 0;
     function chips() {
       if (chipFrame || typeof requestAnimationFrame !== 'function') return;
       chipFrame = requestAnimationFrame(() => requestAnimationFrame(() => {
         chipFrame = 0;
         const box = host.getBoundingClientRect();
-        const others = [...host.querySelectorAll('.pin-shop')].concat([...host.parentNode.querySelectorAll('.map-tools > button, .caption, .map-credit')]);
         pins.forEach((p) => {
-          if (!p.chip) return;
+          const tag = p.chip;
+          if (!tag) return;
           const cls = p.el.classList;
-          const may = state && state.phase === 'pledge' && !cls.contains('is-dot') && !cls.contains('is-tiny') && !cls.contains('is-dim') && !cls.contains('is-flying');
-          if (!may) { p.chip.hidden = true; return; }
-          p.chip.hidden = false;
-          const r = p.chip.getBoundingClientRect();
-          const out = r.left < box.left + 4 || r.right > box.right - 4 || r.top < box.top + 4 || r.bottom > box.bottom - 4;
-          const hit = out || others.some((o) => {
-            if (o === p.el) return false;
-            const q = o.classList.contains('is-dot') && o.querySelector('.pin-glyph') ? o.querySelector('.pin-glyph').getBoundingClientRect() : o.getBoundingClientRect();
-            return q.width > 0 && q.left < r.right + 2 && q.right > r.left - 2 && q.top < r.bottom + 2 && q.bottom > r.top - 2;
-          });
-          p.chip.hidden = hit;
+          const eligible = state && state.phase === 'pledge' && !p.el.hidden && p.el.offsetWidth &&
+            !['is-tiny','is-dim','is-flying','is-quiet'].some(key => cls.contains(key));
+          if (!eligible) { tag.hidden = true; return; }
+          const needle = cls.contains('is-dot')
+            ? (cls.contains('is-bare') ? p.el.querySelector('.pin-foot') : p.glyph)
+            : p.el;
+          const base = p.el.getBoundingClientRect(), at = needle.getBoundingClientRect();
+          const nodes = host.parentNode.querySelectorAll('.pin-shop:not(.is-dot), .pin-foot, .pin-shop.is-dot .pin-glyph, .map-tools > button, .caption, .map-credit, .map-ring-plate, .map-centre-dot, .st-badge');
+          const obstacles = [...nodes].filter(o => o !== needle && o !== p.el)
+            .map(o => o.getBoundingClientRect()).filter(q => q.width > 0 && q.height > 0);
+          tag.hidden = false;
+          const w = tag.offsetWidth, h = tag.offsetHeight;
+          const x = (at.left + at.right - w) / 2, y = (at.top + at.bottom - h) / 2;
+          const candidates = [[at.right + 6,y],[at.left - w - 6,y],[x,at.top - h - 5],[x,at.bottom + 7]];
+          const spot = candidates.find(([l,t]) =>
+            l >= box.left + 4 && t >= box.top + 4 && l + w <= box.right - 4 && t + h <= box.bottom - 4 &&
+            !obstacles.some(q => q.left < l+w+3 && q.right > l-3 && q.top < t+h+3 && q.bottom > t-3));
+          if (!spot) { tag.hidden = true; return; }
+          const left = Math.round(spot[0] - base.left - p.el.clientLeft);
+          const top = Math.round(spot[1] - base.top - p.el.clientTop);
+          tag.style.transform = 'translate(' + left + 'px,' + top + 'px)';
         });
       }));
     }
