@@ -12,6 +12,7 @@
     num, won, range, day,
 
     header: {
+      sheetUp: '가게 목록 보기', sheetDown: '가게 목록 내리고 지도 넓게 보기', resize: '아래 창 높이 바꾸기',
       demo: '체험 QR 열기', prefix: '체험 ', short: '함께하기', scan: '골목점등 직접 체험하기',
       solo: '카메라로 찍으면 각자 처음부터 시작해요.', copy: '체험 링크 복사', copied: '주소를 복사했어요.',
       select: '위 주소를 길게 눌러 복사해 주세요.',

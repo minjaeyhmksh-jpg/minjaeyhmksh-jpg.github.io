@@ -1203,3 +1203,29 @@ h1[tabindex="-1"]:focus-visible, h2[tabindex="-1"]:focus-visible { outline: none
   .demo-body { padding: 32px 0 0; }
   #demo-title { font-size: 21px; }
 }
+
+/* 지도를 넓게 본 뒤에도 가게 목록으로 돌아갈 수 있는 자리. */
+button.sheet-grip {
+  display: block; padding: 0; border: 0; background: transparent; color: inherit;
+  border-radius: var(--r-card) var(--r-card) 0 0; font-family: inherit; touch-action: none;
+  -webkit-user-select: none; user-select: none;
+}
+.sheet-grip:focus-visible { outline: 2px solid var(--text); outline-offset: -4px; }
+.sheet-return { display: none; }
+@media (max-width: 899.98px) {
+  .panel[data-sheet="map"] { height: calc(58px + env(safe-area-inset-bottom, 0px)); overflow: hidden; }
+  .app[data-sheet-moving] .panel { overflow: hidden; }
+  .app[data-sheet-moving] .panel > .panel-scroll { min-height: var(--sheet-list-min, 0); }
+  .app:not([data-sheet-moving]) .panel[data-sheet="map"] > :not(.sheet-grip) { visibility: hidden; pointer-events: none; }
+  .panel[data-sheet="map"] .sheet-grip { height: calc(58px + env(safe-area-inset-bottom, 0px)); }
+  .panel[data-sheet="map"] .sheet-return {
+    display: flex; align-items: center; justify-content: center; gap: 5px; height: 58px;
+    font-size: 15px; font-weight: 640; letter-spacing: -.02em;
+    padding: 5px 0 0; margin-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .app[data-sheet-moving] .panel[data-sheet="map"] .sheet-return { visibility: hidden; }
+  .screen-guest > .title, .screen-guest > .sub { -webkit-user-select: none; user-select: none; }
+}
+@media (min-width: 900px), (min-width: 600px) and (max-height: 520px), (max-width: 599.98px) and (max-height: 419.98px) {
+  button.sheet-grip { display: none; }
+}

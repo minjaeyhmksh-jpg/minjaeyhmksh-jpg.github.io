@@ -1113,7 +1113,13 @@
     const bar = h('div', { class: 'bar' }, status, h('div', { class: 'bar-row' }, mainBtn, sideBtn, moreBtn, wait, note));
     const board = buildBoard();
     // 휴대폰의 아래 판을 잡는 손잡이 (넓은 화면에서는 숨는다)
-    const grip = h('div', { class: 'sheet-grip', 'aria-hidden': 'true' });
+    const grip = h('button', { type: 'button', class: 'sheet-grip',
+        'aria-label': H.sheetDown, 'aria-expanded': 'true', 'aria-controls': 'shop-panel-body' },
+      h('span', { class: 'sheet-return' },
+        sv('svg', { width: 17, height: 17, viewBox: '0 0 20 20', 'aria-hidden': 'true' },
+          sv('path', { d: 'M4.5 12.5 10 7l5.5 5.5', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.9, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })),
+        H.sheetUp));
+    scroll.id = 'shop-panel-body';
     const panel = h('main', { class: 'panel' }, grip, timeline, scroll, board.el, bar);
 
     const announcer = h('p', { class: 'sr-only', 'aria-live': 'polite' });
@@ -1167,7 +1173,7 @@
   // 판의 키를 바꾼다(아래 버튼 줄이 늘 화면 안에 있게). 잡은 자리에서 손가락과 1:1로 움직이고, 놓을 때의 빠르기를
   // 이어 가장 가까운 자리로 한 번에 미끄러진다. 양 끝에서는 부드럽게 버틴다. 움직이는 중에도 다시 잡을 수 있다.
   // 손잡이를 누르면 낮게와 위를 오간다. 목록은 맨 위에 있을 때만 판을 끌어내리고, 판이 끝까지 오르기 전에는 판이 먼저 오른다.
-  // 손잡이는 손가락과 마우스를 위한 것이다. 키보드로는 판 안의 내용이 스크롤되므로 따로 단추를 두지 않는다
+  // 손님 목록은 지도만 보는 높이까지 내려간다. 위로 끌거나 손잡이를 누르면 목록을 그대로 되돌린다.
   const SHEET_HALF = 0.75;
   // 판이 설 자리. list: [[이름, 키px], ...] 낮은 것부터, h: 놓은 때의 키, v: 놓을 때의 빠르기(px/ms, 위로 +).
   // tapFrom이 있으면 손잡이를 누른 것: 낮게면 한 칸 위로, 아니면 낮게. 없으면 빠르기만큼 더 간 자리에서 가장 가까운 자리
@@ -1186,6 +1192,15 @@
     let rest = null;
     const on = () => !(sideQ && sideQ.matches) && !root.hasAttribute('data-board') && getComputedStyle(panel).maxHeight !== 'none';
     // 세 자리의 키(px). 같은 틀에서 속성만 바꿔 재고 되돌린다 (그 사이에 그려지지 않는다)
+    function canLower() {
+      return !!scroll.querySelector('.screen-guest') && !root.hasAttribute('data-board');
+    }
+    function syncGrip() {
+      const down = canLower();
+      const label = mode === 'map' ? T().header.sheetUp : down && mode === 'peek' ? T().header.sheetDown : T().header.resize;
+      setAttr(grip, 'aria-label', label);
+      setAttr(grip, 'aria-expanded', down ? String(mode !== 'map') : null);
+    }
     function heights() {
       const keepH = panel.style.height, keepT = panel.style.transition, keepA = panel.getAttribute('data-sheet');
       const keepM = root.getAttribute('data-sheet-moving');
@@ -1193,9 +1208,10 @@
       panel.style.height = '';
       setAttr(root, 'data-sheet-moving', null);
       const at = {};
-      ['peek', 'half', 'full'].forEach((m) => {
+      (canLower() ? ['map', 'peek', 'half', 'full'] : ['peek', 'half', 'full']).forEach((m) => {
         setAttr(panel, 'data-sheet', m === 'peek' ? null : m);
         at[m] = panel.getBoundingClientRect().height;
+        if (m === 'peek') panel.style.setProperty('--sheet-list-min', scroll.offsetHeight + 'px');
       });
       setAttr(panel, 'data-sheet', keepA);
       setAttr(root, 'data-sheet-moving', keepM);
@@ -1204,6 +1220,7 @@
       panel.style.transition = keepT;
       // 반 자리가 낮은 자리와 거의 같으면 두 자리만 둔다
       const list = [['peek', at.peek]];
+      if (at.map && at.map + 40 < at.peek) list.unshift(['map', at.map]);
       if (at.half > at.peek + 48 && at.half < at.full - 48) list.push(['half', at.half]);
       if (at.full > at.peek + 24) list.push(['full', at.full]);
       return list;
@@ -1211,6 +1228,7 @@
     function settled(m) {
       anim = null;
       mode = m;
+      syncGrip();
       panel.style.transition = '';
       panel.style.height = '';
       setAttr(panel, 'data-sheet', m === 'peek' ? null : m);
@@ -1230,6 +1248,7 @@
     }
     function go(m, list, v) {
       const target = (list.find((x) => x[0] === m) || list[0])[1];
+      if (m === 'map' && scroll.contains(document.activeElement)) document.activeElement.blur();
       const from = panel.getBoundingClientRect().height;
       const dist = Math.abs(target - from);
       if (still() || dist < 1) { settled(m); return; }
@@ -1285,11 +1304,19 @@
       const s = d.samples, a = s[0], b = s[s.length - 1];
       const v = b[0] - a[0] > 0 ? (a[1] - b[1]) / (b[0] - a[0]) : 0; // 위로 +
       const hNow = panel.getBoundingClientRect().height;
-      go(sheetStop(d.list, hNow, v, tap && !d.moved ? mode : null), d.list, v);
+      const down = b[1] - d.y0;
+      const tapped = tap && !d.moved;
+      const hasMap = d.list[0][0] === 'map';
+      let dest;
+      // 짧고 확실하게 쓸어도 되도록 화면 높이에 따라 필요한 거리를 제한한다.
+      if (hasMap && mode === 'map') dest = tapped || down <= -32 || (down <= -14 && v > .4) ? 'peek' : 'map';
+      else if (hasMap && mode === 'peek' && (tapped || down >= 44 || (down >= 16 && v < -.4))) dest = 'map';
+      else dest = sheetStop(hasMap ? d.list.slice(1) : d.list, hNow, v, tapped ? mode : null);
+      go(dest, d.list, v);
     }
     // 손잡이: 포인터를 붙잡고 끈다
     grip.addEventListener('pointerdown', (e) => {
-      if (e.button > 0 || !begin(e.clientY)) return;
+      if (e.button > 0 || drag || !begin(e.clientY)) return;
       e.preventDefault();
       try { grip.setPointerCapture(e.pointerId); } catch (err) { /* 그대로 둔다 */ }
       drag.pointer = e.pointerId;
@@ -1298,10 +1325,29 @@
     const up = (e) => { if (drag && drag.pointer === e.pointerId) end(e.type === 'pointerup'); };
     grip.addEventListener('pointerup', up);
     grip.addEventListener('pointercancel', up);
+    // Enter, Space 또는 보조 기술의 누르기. 실제 포인터는 위에서 한 번만 처리한다.
+    grip.addEventListener('click', (e) => {
+      if (e.detail === 0 && !drag && !anim && begin(0)) end(true);
+    });
+    // 작은 창의 마우스와 펜도 제목과 설명에서 손잡이와 똑같이 끌 수 있다.
+    const headline = '.screen-guest > .title, .screen-guest > .sub, .screen-guest > .eyebrow';
+    scroll.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch' || e.button > 0 || drag || scroll.scrollTop > 1 || !e.target.closest(headline) || !begin(e.clientY)) return;
+      drag.pointer = e.pointerId;
+      try { scroll.setPointerCapture(e.pointerId); } catch (err) { /* capture is optional */ }
+      e.preventDefault();
+    });
+    scroll.addEventListener('pointermove', (e) => { if (drag && drag.pointer === e.pointerId) move(e.clientY); });
+    const release = (e) => { if (drag && drag.pointer === e.pointerId) end(false); };
+    scroll.addEventListener('pointerup', release);
+    scroll.addEventListener('pointercancel', release);
     // 판 안(목록과 아래 줄): 첫 움직임의 방향으로 판을 끌지 목록을 굴릴지 정한다
     let touch = null;
     panel.addEventListener('touchstart', (e) => {
-      if (e.touches.length !== 1 || grip.contains(e.target) || !on()) { touch = null; return; }
+      if (e.touches.length !== 1 || grip.contains(e.target) || !on() || e.target.closest('input,textarea,select,[contenteditable=true]')) {
+        if (touch && touch.own) end(false);
+        touch = null; return;
+      }
       const t = e.touches[0];
       touch = { x: t.clientX, y: t.clientY, own: null, scroller: e.target.closest ? e.target.closest('.panel-scroll') : null };
       // 움직이는 판을 잡으면 그 자리에서 멈춘다
@@ -1334,7 +1380,13 @@
         if (mode !== 'peek' || anim || panel.style.height) settled('peek');
       },
       // 옆 판이나 큰 QR 판이 되면 끌던 높이를 지운다
-      fit() { if (!on() && (mode !== 'peek' || anim || panel.style.height)) this.reset(); },
+      fit() {
+        if (!on() && (drag || mode !== 'peek' || anim || panel.style.height)) {
+          drag = null; touch = null;
+          this.reset();
+        }
+        syncGrip();
+      },
       busy: () => !!drag || !!anim,
       mode: () => mode,
       // 판이 움직이는 동안 지도는 잡기 전의 자리를 그대로 쓴다
