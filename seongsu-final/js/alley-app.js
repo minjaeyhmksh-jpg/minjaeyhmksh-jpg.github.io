@@ -1014,7 +1014,10 @@
     const rates=details('신청한 사람 중 몇 명이 결제할까요?','condition-rates',compareBox,applyRate);
     const basis = details(c.basisTitle, 'condition-basis', calc, basisList);
     const depositTitle=h('summary',{}), depositDetail=h('p',{class:'deposit-basis'});
-    const depositBox=h('details',{class:'deposit-policy'},depositTitle,depositDetail);
+    const pilotNote=h('p',{class:'deposit-basis'},
+      ht('strong',{},'다음 시범안 · 지금은 무료 체험이에요.'),h('br'),
+      '카페 세트에 3,000원을 미리 내고 방문해 결제하면 1,000원을 할인해요. 19,000원 세트는 총 18,000원이고, 미리 낸 돈을 빼면 매장에서 15,000원을 내요. 위 예약금 예시와 합산하지 않아요.');
+    const depositBox=h('details',{class:'deposit-policy'},depositTitle,depositDetail,pilotNote);
     const impact = h('p', { class: 'condition-impact' });
     const estimate = h('p', { class: 'condition-assumption' });
     const message = h('div', { class: 'condition-money', 'aria-live': 'polite', 'aria-atomic': 'true' },
@@ -1081,7 +1084,9 @@
       const reserve=A.economics.deposit(mine,my);
       show(depositBox,!!reserve);
       if(reserve){
-        setText(depositTitle,A.depositView.line(reserve)+' · 산정 기준');
+        const cafePilot = my.trade === 'cafe';
+        show(pilotNote,cafePilot);
+        setText(depositTitle,A.depositView.line(reserve)+(cafePilot?' · 계산과 다음 시범안':' · 산정 기준'));
         setText(depositDetail,A.depositView.explanation(reserve)+' '+A.depositView.terms(reserve)+' 손익에는 더하지 않아요.');
       }
       stepM.set(mine.m + '건', mine.m > L().M_MIN, mine.m < L().M_MAX);
