@@ -4429,7 +4429,7 @@ html:lang(en) .quick-choice .place-title{padding-inline-end:0}
   // '2026-12-07' -> '12월 7일'
   const day = (iso) => Number(iso.slice(5, 7)) + '월 ' + Number(iso.slice(8, 10)) + '일';
 
-  const ends=(s)=>{const n=s.charCodeAt(s.length-1)-44032;return n>=0&&n<11172&&n%28>0;};
+  const ends=(s)=>{if(/[LMNR]$/.test(s))return true;const n=s.charCodeAt(s.length-1)-44032;return n>=0&&n<11172&&n%28>0;};
   const topic=(s)=>s+(ends(s)?'은':'는');
   A.copy = {
     topic,
@@ -5287,8 +5287,8 @@ if (typeof module !== 'undefined') module.exports = { lightAlley: lightAlley };
   const WANTS = ['cafe', 'dessert', 'food', 'goods', 'all'];
   const STAYERS = ['owner', 'staff'];
   const SPOTS = Object.freeze({
-    r1: Object.freeze({ name: '이웃 식당 1', x: 0 }),
-    r2: Object.freeze({ name: '이웃 식당 2', x: 62 }),
+    r1: Object.freeze({ name: '이웃 식당 Y', x: 0 }),
+    r2: Object.freeze({ name: '이웃 식당 Z', x: 62 }),
     sns: Object.freeze({ name: 'SNS', x: null })
   });
   // x는 골목 입구에서 잰 거리(m), crowd는 20시 30분까지 모이는 가상 손님의 약속이다
@@ -5972,7 +5972,7 @@ if (typeof module !== 'undefined') module.exports = { lightAlley: lightAlley };
 (function(A){
   'use strict';
   const choices=Object.freeze({
-    hall:'행사장', r1:'이웃 식당 1', r2:'이웃 식당 2', sns:'공유 주소'
+    hall:'행사장', r1:'이웃 식당 Y', r2:'이웃 식당 Z', sns:'공유 주소'
   });
   const valid=v=>typeof v==='string' && Object.hasOwn(choices,v);
   const all={...choices,other:'미분류'};
@@ -6462,21 +6462,16 @@ if (typeof module !== 'undefined') module.exports = { lightAlley: lightAlley };
   }
   const ids='ABCDEFGH';
   const trades=['cafe','dessert','goods','cafe','dessert','food','goods','cafe'];
-  // 같은 글자 ID도 서로 다른 역에서는 별개 점포다. 실제 상호가 아닌 체험용 이름이다.
-  const names=Object.freeze({
-    '성수역':['온기커피','소담케이크','다정상점','모퉁이커피','반달제과','오늘분식','그림문구','초록다방'],
-    '뚝섬역':['여울커피','포근과자','달빛문구','두잔다방','노을빵집','보름식당','산책상점','나무커피'],
-    '서울숲역':['솔잎커피','한입케이크','사각문구','오후다방','새봄제과','도란분식','소소상점','그늘커피']
-  });
+  // 약속과 현장 방의 기존 ID는 유지하고 지도에서 보이는 글자만 역별로 구분한다.
+  const shopLetters=Object.freeze({'성수역':ids,'뚝섬역':'IJKLMNOP','서울숲역':'QRSTUVWX'});
   const roman=Object.freeze({'성수역':'Seongsu','뚝섬역':'Ttukseom','서울숲역':'Seoul Forest'});
   const sections={cafe:'카페',dessert:'디저트',goods:'소품점',food:'식당'};
-  function shopName(shop,zone='성수역'){
-    const list=Object.hasOwn(names,zone)?names[zone]:names['성수역'];
-    if(shop.id==='A'&&shop.trade!=='cafe'){
-      const suffix={dessert:'제과',food:'식당',goods:'상점'}[shop.trade];
-      if(suffix)return list[0].replace(/커피$/,suffix);
-    }
-    return list[ids.indexOf(shop.id)]||'';
+  function shopName(shop,zone='성수역',labels=sections){
+    if(!shop||typeof shop.id!=='string'||shop.id.length!==1||!Object.hasOwn(shopLetters,zone))return '';
+    const index=ids.indexOf(shop.id);
+    if(index<0)return '';
+    const trade=shop.trade||trades[index];
+    return Object.hasOwn(labels,trade)?labels[trade]+' '+shopLetters[zone][index]:'';
   }
   // 가운데 좌표는 tools/build_dinners.py로 검산한다. 연장 가게의 수와 판정에는 들어가지 않는다.
   const dinnerGrid={
@@ -6556,7 +6551,7 @@ if (typeof module !== 'undefined') module.exports = { lightAlley: lightAlley };
   const geo=A.geo||(typeof require==='function'&&require('./geo.js'));
   const engine=typeof lightAlley==='function'?lightAlley:
     typeof require==='function'?require('./engine.js').lightAlley:null;
-  const routes=Object.freeze({hall:'행사장',r1:'이웃 식당 1',r2:'이웃 식당 2',sns:'공유 주소',other:'미분류'});
+  const routes=Object.freeze({hall:'행사장',r1:'이웃 식당 Y',r2:'이웃 식당 Z',sns:'공유 주소',other:'미분류'});
   const numeric=(x,min=0,max=999)=>Number.isInteger(x)&&x>=min&&x<=max;
   const complete=row=>row&&numeric(row.plans)&&numeric(row.eligible,0,row.plans)&&numeric(row.confirmed,0,row.eligible);
   const sum=(rows,k)=>rows.reduce((n,r)=>n+r[k],0);
@@ -6757,19 +6752,9 @@ footer{margin-top:16px;justify-content:space-between;font-size:13px}
       }
     };
   }
-  const names={
-    '성수역':['Ongi Coffee','Sodam Cake','Dajeong Shop','Corner Coffee','Bandal Bakery','Oneul Snacks','Geurim Paper','Chorok Cafe'],
-    '뚝섬역':['Yeoul Coffee','Pogeun Sweets','Moon Paper','Dujan Cafe','Noeul Bread','Boreum Diner','Sanchaek Shop','Namu Coffee'],
-    '서울숲역':['Solip Coffee','Hanip Cake','Sagak Paper','Ohu Cafe','Saebom Bakery','Doran Snacks','Soso Shop','Shade Coffee']
-  };
-  const categories={all:'All',cafe:'Cafe',dessert:'Dessert',food:'Food',goods:'Shop'};
+  const categories={all:'All',cafe:'Cafe',dessert:'Dessert',food:'Restaurant',goods:'Shop'};
   const station=zone=>geo.roman[zone]||'Seongsu';
-  function shop(place,zone){
-    if(!place||!Object.hasOwn(names,zone))return '';
-    const label=names[zone][place.id.charCodeAt(0)-65]||'';
-    const suffix={dessert:'Bakery',food:'Diner',goods:'Shop'}[place.trade];
-    return place.id==='A'&&suffix?label.replace(/Coffee$/,suffix):label;
-  }
+  function shop(place,zone){return geo.shopName(place,zone,categories);}
   function short(reason){
     if(!reason||!Number.isFinite(reason.have)||!Number.isFinite(reason.need))return '';
     const n=reason.need-reason.have;
@@ -7772,13 +7757,13 @@ globalThis.Alley.roofs={"source":"2026-12-16T21:21:18Z","offset":[127000000,3700
     const link=btn('place-info','',()=>detail(it.key));
     const body=$('span','place-body');
     const km=distanceText(it.dist);
-    const title=push($('span','place-title'),$('strong','',it.name),' ',$('span','place-type',category(it.shop.trade)));
+    const title=push($('span','place-title'),$('strong','',it.name));
     const location=$('span','place-distance',km+' · '+area(it.zone));
     const status=word(it.n+'명 약속',guests(it.n));
     const tag=push($('span','place-goal'),$('strong','',status),' ',$('span','',it.info));
     push(body,title,' ',location,' ',tag);push(link,shade(it.shop),body);
     // 음성으로 보이는 문구를 그대로 부를 수 있도록 추가 설명은 맨 뒤에 둔다.
-    link.setAttribute('aria-label',[it.name,category(it.shop.trade),km,area(it.zone),status,it.info,
+    link.setAttribute('aria-label',[it.name,km,area(it.zone),status,it.info,
       word('필요 인원 '+it.shop.m+'명','Goal '+guests(it.shop.m)),word('상세 보기','View details')].join(', '));
     // 거리순을 유지한다. 가장 가까운 가게가 조건을 바꿀 때만 한 번에 고르는 버튼으로 강조한다.
     const lead=!compact&&!locked()&&!active()&&mode==='browse'&&items[0]===it&&it.plus>0;
@@ -7827,7 +7812,7 @@ globalThis.Alley.roofs={"source":"2026-12-16T21:21:18Z","offset":[127000000,3700
     return null;
   }
   // 저녁 식당은 QR을 놓는 출발점이다. 손님의 약속이나 연장 가게를 추가하지 않는다.
-  const dinnerLabel=via=>word(A.entryLinks.choices[via],'Dinner spot '+via.slice(1));
+  const dinnerLabel=via=>word(A.entryLinks.choices[via],'Dinner spot '+A.entryLinks.choices[via].slice(-1));
   function centerDinner(item){
     if(mode!=='browse'||!inside(item.pt))return;
     if(dialog.open)dialog.close();
@@ -7873,10 +7858,10 @@ globalThis.Alley.roofs={"source":"2026-12-16T21:21:18Z","offset":[127000000,3700
     const card=$('div','place-dialog-content');
     const dist=it.dist>radius&&mode==='browse'?'지금 범위 밖 · ':'';
     if(EN()){
-      push(card,shade(it.shop),$('p','modal-secondary',(dist?'Outside your radius · ':'')+area(it.zone)+' · '+category(it.shop.trade)+' · '+distanceText(it.dist)),
+      push(card,shade(it.shop),$('p','modal-secondary',(dist?'Outside your radius · ':'')+area(it.zone)+' · '+distanceText(it.dist)),
         $('h3','',it.open||it.closed?it.info:guests(it.n)+' so far'),
         $('p','','This shop can stay open until 11:30 pm if '+guests(it.shop.m)+' plan to come and '+it.shop.k+' other shops stay open too.'));
-    }else push(card,shade(it.shop),$('p','modal-secondary',dist+it.zone+' · '+G.sections[it.shop.trade]+' · '+(device?'':'직선 ')+distanceText(it.dist)),
+    }else push(card,shade(it.shop),$('p','modal-secondary',dist+it.zone+' · '+(device?'':'직선 ')+distanceText(it.dist)),
       $('h3','',it.open||it.closed?it.info:it.n+'명이 약속했어요'),
       $('p','',it.shop.m+'명이 약속하고 이웃 가게 '+it.shop.k+'곳도 함께 열면 밤 11시 30분까지 열어요.'));
     const reason=(comparison||state.result)?.off[it.id];

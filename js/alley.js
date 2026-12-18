@@ -8,8 +8,8 @@
   const WANTS = ['cafe', 'dessert', 'food', 'goods', 'all'];
   const STAYERS = ['owner', 'staff'];
   const SPOTS = Object.freeze({
-    r1: Object.freeze({ name: '이웃 식당 1', x: 0 }),
-    r2: Object.freeze({ name: '이웃 식당 2', x: 62 }),
+    r1: Object.freeze({ name: '이웃 식당 Y', x: 0 }),
+    r2: Object.freeze({ name: '이웃 식당 Z', x: 62 }),
     sns: Object.freeze({ name: 'SNS', x: null })
   });
   // x는 골목 입구에서 잰 거리(m), crowd는 20시 30분까지 모이는 가상 손님의 약속이다

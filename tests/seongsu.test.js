@@ -9,7 +9,7 @@ const html = fs.readFileSync(path.join(__dirname, '../seongsu/index.html'), 'utf
 const ctx = vm.createContext({ TextEncoder, URLSearchParams });
 const blocks = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
 for (const body of blocks) {
-  if (/A\.(brand|copy|quarter|suggest|alley|impact|economics|survey|qr|entryLinks)\s*=/.test(body)
+  if (/A\.(brand|copy|quarter|suggest|alley|impact|economics|survey|qr|entryLinks|door|geo|language)\s*=/.test(body)
       || body.includes('function lightAlley(')) vm.runInContext(body, ctx);
 }
 const { alley: L, impact, economics, survey, qr } = ctx.Alley;
@@ -54,4 +54,35 @@ test('고정 QR과 현장 방 설정이 분리되어 있다', () => {
   assert.ok(qr.svg(url).startsWith('<svg'));
   assert.ok(html.includes('<script src="../js/room-config.js"></script>'));
   assert.ok(!html.includes('같은 와이파이'));
+});
+
+test('세 역의 24개 가게는 이름과 언어가 바뀌어도 같은 글자로 식별한다', () => {
+  const { language, geo, copy } = ctx.Alley;
+  const shops = start().shops;
+  const korean = ['카페','디저트','소품점','카페','디저트','식당','소품점','카페'];
+  const english = ['Cafe','Dessert','Shop','Cafe','Dessert','Restaurant','Shop','Cafe'];
+  const zones = ['성수역','뚝섬역','서울숲역'];
+  zones.forEach((zone, n) => shops.forEach((shop, i) => {
+    const letter = String.fromCharCode(65 + 8 * n + i);
+    const label = korean[i] + ' ' + letter;
+    assert.equal(L.label(shop, zone), label);
+    assert.equal(language.shop(shop, zone), english[i] + ' ' + letter);
+    assert.equal(copy.topic(label), label + ('LMNR'.includes(letter) ? '은' : '는'));
+  }));
+  assert.equal(L.label({id:'A', trade:'food'}, '뚝섬역'), '식당 I');
+  assert.equal(language.shop({id:'A', trade:'goods'}, '서울숲역'), 'Shop Q');
+  assert.equal(geo.shopName({id:'AB'}, '성수역'), '');
+  assert.equal(geo.shopName(shops[0], '기타'), '');
+});
+test('현장 집계 CSV와 이웃 식당 QR도 지도 표기를 따른다', () => {
+  const { door, entryLinks } = ctx.Alley;
+  const result = L.setPhase(pledges(), 'result');
+  for (const [zone, letters] of [['성수역','ABCDEFGH'],['뚝섬역','IJKLMNOP'],['서울숲역','QRSTUVWX']]) {
+    const csv = door.csv(result, 1, 'host123456', null, zone);
+    const shops = csv.trim().split('\r\n').slice(1).map(line => line.split(',')[2]);
+    assert.deepEqual(shops, Array.from(result.shops, s => L.label(s, zone)));
+    assert.equal(shops.map(s => s.slice(-1)).join(''), letters);
+  }
+  assert.equal(entryLinks.choices.r1, '이웃 식당 Y');
+  assert.equal(entryLinks.choices.r2, '이웃 식당 Z');
 });

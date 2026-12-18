@@ -581,7 +581,7 @@ test('recommend: 세 곳 x 다섯 업종의 순서, 거리, 시간', () => {
   const r1 = L.recommend(pledgeStage(), 'me');
   assert.deepEqual(r1.list.map((x) => [x.id, x.distance, x.minutes]), [['A', 20, 1], ['D', 95, 2], ['H', 110, 2]]);
   assert.deepEqual(r1.list.map((x) => x.helps), [5, 0, 0]);
-  assert.deepEqual(r1.dinner, [{ id: 'r1', name: '이웃 식당 1', distance: 5, minutes: 1, here: true }, { id: 'r2', name: '이웃 식당 2', distance: 60, minutes: 1, here: false }]);
+  assert.deepEqual(r1.dinner, [{ id: 'r1', name: '이웃 식당 Y', distance: 5, minutes: 1, here: true }, { id: 'r2', name: '이웃 식당 Z', distance: 60, minutes: 1, here: false }]);
   const r2 = L.recommend(L.setWant(L.setSpot(pledgeStage(), 'r2'), 'all'), 'me');
   assert.deepEqual(r2.list.map((x) => [x.id, x.distance]), [['C', 10], ['F', 10], ['B', 15], ['G', 20], ['E', 30], ['D', 35], ['A', 40], ['H', 45]]);
   assert.deepEqual(r2.others, []);
