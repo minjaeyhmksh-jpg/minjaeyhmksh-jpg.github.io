@@ -1024,7 +1024,7 @@
     const resetNote = h('p', { class: 'fine form-note' });
     const el = h('div', { class: 'screen screen-condition condition-v2' },
       eyebrow, title, resetNote,
-      ht('p', { class: 'condition-instruction' }, '두 조건을 모두 채우면 밤 11시 반까지 열어요.'),
+      ht('p', { class: 'condition-instruction' }, '두 조건을 모두 채우면 밤 11시 반까지 열어요. 준비와 마감에 드는 시간도 따져 보세요.'),
       steps, message, empty, depositBox, settings, rates, details('어느 밤을 먼저 제안할까요?', 'candidate', A.schedule.details(A.candidates)), basis);
 
     let cur = state;
