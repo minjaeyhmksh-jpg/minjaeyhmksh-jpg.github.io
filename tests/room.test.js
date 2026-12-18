@@ -114,10 +114,12 @@ test('empty config: not available and nothing starts', async () => {
   await sleep(200);
   h.close(); p.close();
   assert.equal(server.stats().connections + server.stats().joins, before);
-  // 파일로 연 페이지에서도 방은 없다
-  Object.assign(A.roomConfig, { url: server.url, key: KEY });
+  // 파일로 연 페이지는 공개 주소(publicBase)가 없으면 방이 없다
+  const pub = A.roomConfig.publicBase;
+  Object.assign(A.roomConfig, { url: server.url, key: KEY, publicBase: '' });
   globalThis.location.protocol = 'file:';
   assert.equal(room.available(), false);
+  A.roomConfig.publicBase = pub;
   globalThis.location.protocol = 'http:';
   assert.equal(room.available(), true);
   Object.assign(A.roomConfig, { url: 'ftp://x', key: KEY });
@@ -133,14 +135,49 @@ test('codes, links and parse', () => {
     for (const ch of c) seen.add(ch);
   }
   assert.equal(seen.size, 31);
-  const l = room.link('ABC234', 'r2');
-  assert.equal(l, 'http://127.0.0.1:5500/index.html#r=ABC234&at=r2');
-  assert.deepEqual(room.parse('#r=ABC234&at=r2'), { code: 'ABC234', spot: 'r2' });
-  assert.deepEqual(room.parse('#r=abc234&at=sns'), { code: 'ABC234', spot: 'sns' });
-  assert.deepEqual(room.parse('#r=ABC234&at=moon'), { code: 'ABC234', spot: 'r1' });
-  assert.deepEqual(room.parse('r=ABC234'), { code: 'ABC234', spot: 'r1' });
+  const l = room.link('ABC234');
+  assert.equal(l, 'http://127.0.0.1:5500/index.html#r=ABC234');
+  assert.deepEqual(room.parse('#r=ABC234'), { code: 'ABC234' });
+  assert.deepEqual(room.parse('#r=abc234&at=r1'), { code: 'ABC234' });
+  assert.deepEqual(room.parse('r=ABC234'), { code: 'ABC234' });
   for (const bad of [null, undefined, 42, '', '#', '#r=', '#r=ABC1O0', '#r=ABCDEFG', '#x=ABC234', '#r=' + 'A'.repeat(300)]) {
     assert.equal(room.parse(bad), null, String(bad));
+  }
+});
+
+test('publicBase: a page opened as a file hosts, and phones get the public address', () => {
+  const pub = A.roomConfig.publicBase;
+  const loc = globalThis.location;
+  try {
+    // 실제 설정은 index.html의 og:url과 같은 https 주소다
+    assert.equal(room.publicBase(), 'https://minjaeyhmksh-jpg.github.io/');
+    globalThis.location = { protocol: 'file:', href: 'file:///D:/x/index.html?present=1#r=OLD234' };
+    assert.equal(room.available(), true);
+    assert.equal(room.link('ABC234'), 'https://minjaeyhmksh-jpg.github.io/#r=ABC234');
+    // 시험용으로 이 컴퓨터의 http는 받는다
+    for (const ok of ['http://127.0.0.1:8802/', 'http://localhost:8802/app/index.html', ' https://a.example/ ']) {
+      A.roomConfig.publicBase = ok;
+      assert.ok(room.publicBase(), ok);
+      assert.equal(room.available(), true, ok);
+      assert.equal(room.link('ABC234'), new URL(ok.trim()).href + '#r=ABC234');
+    }
+    // 그 밖의 주소는 받지 않는다. 그러면 파일로 연 페이지에는 방이 없다
+    for (const bad of ['', '   ', 'http://example.com/', 'http://192.168.0.2/', 'ftp://a.example/', 'javascript:alert(1)', 'file:///D:/x/',
+      'https://a.example/?x=1', 'https://a.example/#r=ABC234', 'https://a.example/?', 'https://user:pw@a.example/', '//a.example/', 'a.example', 42, null]) {
+      A.roomConfig.publicBase = bad;
+      assert.equal(room.publicBase(), null, String(bad));
+      assert.equal(room.available(), false, String(bad));
+    }
+    // http와 https로 연 페이지는 publicBase와 상관없이 지금 주소로 QR을 만든다
+    A.roomConfig.publicBase = pub;
+    globalThis.location = { protocol: 'https:', href: 'https://b.example/night/index.html?present=1#x' };
+    assert.equal(room.available(), true);
+    assert.equal(room.link('ABC234'), 'https://b.example/night/index.html#r=ABC234');
+    A.roomConfig.publicBase = 'nonsense';
+    assert.equal(room.available(), true);
+  } finally {
+    A.roomConfig.publicBase = pub;
+    globalThis.location = loc;
   }
 });
 
@@ -164,6 +201,32 @@ test('newcomer joins and gets the state; the host counts people', async () => {
   p.handle.close(); late.handle.close(); h.handle.close();
 });
 
+test('a phone that leaves says bye: the host count drops at once and its promise stays', async () => {
+  timing();
+  const c = code();
+  const h = makeHost(c);
+  await until(() => h.last() === 'open', 3000, 'host open');
+  h.handle.publish(state(1));
+  const p = makePhone(c, 'leaver-1');
+  const q = makePhone(c, 'stayer-1');
+  await until(() => h.count() === 2, 3000, 'host counts two');
+  p.handle.pledge('A', null);
+  await until(() => h.pledges.some(([v, s]) => v === 'leaver-1' && s === 'A'), 3000, 'promise reached the host');
+  const before = h.pledges.length;
+  p.handle.close();
+  // away is 45 s: a drop within 2 s can only come from the bye message
+  await until(() => h.count() === 1, 2000, 'host counts one right after the bye ' + JSON.stringify(h.people));
+  await sleep(200);
+  assert.equal(h.pledges.length, before, 'the bye does not touch promises');
+  // a bye from someone the host never counted changes nothing
+  const raw = await rawListen(c + '-up');
+  const people = h.people.length;
+  raw.push('bye', { v: 'stranger', s: null, q: 1 });
+  await sleep(300);
+  assert.equal(h.people.length, people, 'no count change for a stranger');
+  q.handle.close(); h.handle.close();
+});
+
 test('one promise reaches the host once, even with resends and pings', async () => {
   timing({ life: 300, sweep: 200 });
   const c = code();
@@ -175,7 +238,7 @@ test('one promise reaches the host once, even with resends and pings', async () 
   p.handle.pledge('A');
   await sleep(1500); // 핑이 다섯 번쯤 같은 순번을 싣고 간다
   assert.deepEqual(h.pledges, [['v-once', 'A']]);
-  // 바로 이어 보낸 두 약속은 어느 쪽이 먼저 닿아도 마지막 것(취소)이 남는다
+  // 바로 이어 보낸 두 예약은 어느 쪽이 먼저 닿아도 마지막 것(취소)이 남는다
   p.handle.pledge('B');
   p.handle.pledge(null);
   await until(() => h.pledges.length >= 2 && h.pledges[h.pledges.length - 1][1] === null, 2000, 'change and cancel');
@@ -188,7 +251,7 @@ test('one promise reaches the host once, even with resends and pings', async () 
   p.handle.pledge(7);
   await sleep(700);
   assert.equal(h.pledges.length, n, 'nothing new for a repeated cancel or bad ids');
-  // 같은 탭을 새로 고쳐 같은 방문자 id로 다시 들어와도 새 약속이 닿는다
+  // 같은 탭을 새로 고쳐 같은 방문자 id로 다시 들어와도 새 예약이 닿는다
   p.handle.close();
   const again = makePhone(c, 'v-once');
   await until(() => again.tag() === 1, 3000, 'joined again');
@@ -219,7 +282,7 @@ test('100 phones: everybody gets the state, promises reach the host once, messag
   assert.equal(sub['realtime:' + c + '-up'], 1, 'only the host listens to the promises');
   assert.equal(sub['realtime:' + c + '-down'], 102, '100 phones, the host and the spy listen to the state');
 
-  // 24초 동안 가게 상태가 0.1초마다 바뀌고 손님 40명이 약속한다
+  // 24초 동안 가게 상태가 0.1초마다 바뀌고 손님 40명이 예약한다
   let n = 1;
   const changer = setInterval(() => h.handle.publish(state(++n)), 100);
   for (let i = 0; i < 40; i++) {
@@ -467,4 +530,26 @@ test('evening number: the host takes only promises of its own evening; align sen
   await until(() => h2.count() === 1, 2000, 'counted by the new host');
   assert.deepEqual(h2.pledges, [], 'the aligned (empty) promise is not sent again');
   p.handle.close(); h2.handle.close();
+});
+test('two hosts of one room (a duplicated tab): phones follow the newer one and do not keep saying hello', async () => {
+  timing({ life: 5000, recount: 100 });
+  const c = code();
+  const h1 = makeHost(c);
+  h1.handle.publish(state(1));
+  const p = makePhone(c, 'v-two');
+  await until(() => p.tag() === 1, 3000, 'joined the first');
+  const h2 = makeHost(c);
+  h2.handle.publish(state(2));
+  await until(() => p.tag() === 2, 3000, 'follows the newer one');
+  await sleep(900);
+  const before = server.stats().rest;
+  for (let i = 0; i < 4; i += 1) { h1.handle.publish(state(10 + i)); await sleep(500); }
+  assert.equal(p.tag(), 2, 'the older one is not heard');
+  assert.ok(server.stats().rest - before <= 1, 'no storm of hellos');
+  // 새 것이 떠나면 먼저 것을 다시 듣는다
+  h2.handle.close();
+  await until(() => p.last() === 'gone', 2000, 'the newer one left');
+  h1.handle.publish(state(20));
+  await until(() => p.tag() === 20 && p.last() === 'open', 3000, 'back to the older one');
+  p.handle.close(); h1.handle.close();
 });

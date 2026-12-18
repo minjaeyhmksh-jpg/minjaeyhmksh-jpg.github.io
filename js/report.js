@@ -69,39 +69,7 @@
     return { rows, eve: round(avg.payEve10 * 6), night: round(avg.payNight10 * 6) };
   }
 
-  // 가정값을 바꾸는 계산. 서비스 실적이나 통계적 예측이 아니다.
-  function sensitivity(input) {
-    const { count, ticket, left, wage, rate } = input || {};
-    if (!Number.isSafeInteger(count) || count < 0 || count > 1030 ||
-        ![ticket, left, wage, rate].every(Number.isFinite) || ticket <= 0 || left <= 0 || wage < 0 || rate < 10 || rate > 60) return null;
-    const p = rate / 100;
-    const needed = Math.ceil(wage / left);
-    const expectedPayments = count * p;
-    // 이항모형: 각 약속이 독립적으로 같은 비율로 결제한다고 놓는 설명용 위험도.
-    let lossRisk = 0, logChoose = 0;
-    for (let k = 0; k < Math.min(needed, count + 1); k += 1) {
-      if (k) logChoose += Math.log(count - k + 1) - Math.log(k);
-      lossRisk += Math.exp(logChoose + k * Math.log(p) + (count - k) * Math.log1p(-p));
-    }
-    return { rate, expectedPayments, expectedSales: expectedPayments * ticket,
-      expectedProfit: expectedPayments * left - wage, needed,
-      recommended: Math.ceil(needed * 100 / rate), lossRisk: needed > count ? 1 : Math.min(1, Math.max(0, lossRisk)) };
-  }
-
-  function operating(input) {
-    const o = Object.assign({ nights: 8, rate: 30, repeat: 60, budget: 500000 }, input);
-    if (![o.nights, o.rate, o.repeat, o.budget].every(Number.isFinite) || o.nights < 0 || o.nights > 16 ||
-        o.rate < 10 || o.rate > 60 || o.repeat < 0 || o.repeat > 100 || o.budget < 0) return null;
-    const visits = o.nights * 5 * 10 * o.rate / 100;
-    const checks = [o.nights / 16 >= 0.5, o.rate >= 30, o.repeat >= 60];
-    return { ...o, plannedNights: 16, litRate: o.nights / 16 * 100, visits,
-      payments: visits, repeatShops: 10 * o.repeat / 100,
-      perNight: o.nights ? o.budget / o.nights : null,
-      perVisit: visits ? o.budget / visits : null,
-      checks, go: checks.every(Boolean) };
-  }
-
-  const data = { round, unpublished, means, extension, popRows, payRows, indexTop, keep, dataName, sensitivity, operating };
+  const data = { round, unpublished, means, extension, popRows, payRows, indexTop, keep, dataName };
 
   // ---------- 화면 도구 ----------
   const C = () => A.copy;
@@ -124,8 +92,19 @@
     b.addEventListener('click', onClick);
     return b;
   }
+  // 가상, 실제 기록 같은 표시는 칩이 아니라 작은 글자다
   function tag(text) {
     return h('span', 'rp-tag', text);
+  }
+  // '42,672원' -> 숫자와 한 단계 작은 단위. 글은 그대로 두고 모양만 나눈다
+  function fig(str) {
+    const m = /^([−+]?\s?[\d,.]+)(.*)$/.exec(String(str));
+    if (!m) return [document.createTextNode(String(str))];
+    return [h('span', 'rp-n', m[1]), m[2] ? h('span', 'rp-u', m[2]) : null];
+  }
+  // 장부의 한 줄: 이름은 왼쪽, 값은 오른쪽에 자릿수를 맞춘다
+  function ledgerRow(k, v, cls) {
+    return add(h('div', 'rp-led-row' + (cls ? ' ' + cls : '')), h('dt', null, k), add(h('dd'), ...fig(v)));
   }
 
   // 화면에 넣을 때만 줄바꿈을 고친다(A.copy는 그대로 둔다).
@@ -143,9 +122,11 @@
     return String(str).replace(/-/g, '-' + WJ).replace(/([^\s(])\(/g, '$1\u200b(');
   }
   const owns = (s) => s.opts.owner !== false;
+  // 모든 밤에 결제가 인구보다 더 줄었을 때만 그렇게 말한다
+  const fell = (d) => d.nights.every((q) => q.popRatio < 100 && q.payRatio < q.popRatio && q.payRatioMax < q.popRatio);
 
   // ---------- 1. 시연 골목의 오늘 밤 (가상) ----------
-  // 제안서가 약속한 것만 이름 그대로 보인다: 문 연 가게 수와 닫은 시각, 약속 수, 내 가게의 방문율과 22시 이후 매출.
+  // 제안서가 예약한 것만 이름 그대로 보인다: 문 연 가게 수와 닫은 시각, 예약 수, 내 가게의 방문율과 22시 이후 매출.
   // 못 연 가게와 그 까닭은 바로 앞의 판정 화면과 그림에 있으므로 여기서는 되풀이하지 않는다
   function tonight(s) {
     const st = s.opts.state;
@@ -154,38 +135,52 @@
     if (!nt) return null;
     const r = R();
     const lit = nt.openCount > 0;
+    const mine = owns(s) ? nt.mine : null;
     const sec = h('section', 'rp-card rp-tonight');
     const hid = s.id + '-tonight';
     sec.setAttribute('aria-labelledby', hid);
-
-    const title = h('h2', 'rp-h3', r.tonight);
+    // 큰 답 하나(남는 돈)와 손님 수만 먼저 보인다. 방에 들어온 손님의 휴대폰에는 가게 주인의 돈 대신 골목의 수를 보인다
+    // 머리: '가상 · 카페 A 사장님에게 남는 돈'을 작은 글자 한 줄로. 큰 답은 그 아래의 숫자다
+    const title = h('h2', mine ? 'rp-eyebrow' : 'rp-h3', null);
+    add(title, tag(C().tag.virtual), h('span', 'rp-dot', ' · '), h('span', null, !mine ? r.tonight : mine.open ? r.mineOpen(mine.label) : r.mineShut(mine.label)));
     title.id = hid;
-    add(sec, add(h('div', 'rp-card-head'), tag(C().tag.virtual), title));
+    add(sec, title);
+    if (mine) money(s, mine, st).forEach((x) => add(sec, x));
 
-    const figs = h('dl', 'rp-figs');
-    // 모인 약속은 골목 전체의 수라서, 문 연 가게에 모인 수를 바로 아래에 함께 적는다
-    [[r.opened, r.openedValue(nt.openCount)], [r.until, lit ? r.untilValue : r.untilNone], [r.pledges, r.pledgesValue(nt.pledgesTotal), lit ? r.pledgesOpen(nt.pledgesOpen) : '']]
-      .forEach(([k, v, sub]) => add(figs, add(h('div', 'rp-fig-item'), h('dt', null, k), h('dd', null, v), sub ? h('dd', 'rp-fig-sub', sub) : null)));
-    add(sec, add(h('div', 'rp-figs-box'), figs));
-    if (!lit) add(sec, h('p', 'rp-muted', r.openedNone));
-    // 방에 들어온 손님의 휴대폰에는 가게 주인의 돈을 보이지 않는다
-    return owns(s) ? add(sec, money(s, nt.mine, st)) : sec;
+    const figs = h('dl', 'rp-ledger');
+    // 모인 예약은 골목 전체의 수라서, 문 연 가게에 모인 수를 바로 아래에 함께 적는다
+    [[r.opened, r.openedValue(nt.openCount)], [r.until, lit ? r.untilValue : r.untilNone], [r.pledges, r.pledgesValue(nt.pledgesTotal)]]
+      .forEach(([k, v]) => add(figs, ledgerRow(k, v)));
+    if (lit) add(figs, ledgerRow(r.pledgesOpen(nt.pledgesOpen).replace(/\s*\d+건$/, ''), r.pledgesValue(nt.pledgesOpen), 'rp-led-sub'));
+    const box = figs;
+    const none = lit ? null : h('p', 'rp-muted', r.openedNone);
+    if (!mine) return add(sec, box, none);
+    const all = keptFold(s, r.tonight, 'rp-fold-all', 'allOpen');
+    add(all.body, box, none);
+    return add(sec, all.el);
   }
 
-  // 왼쪽(좁으면 위)은 바꿔 볼 수 있는 다녀간 손님, 오른쪽(좁으면 아래)은 그 수로 계산한 돈이다
+  // 사람 수를 바꿔 다시 그려도 펴 둔 칸은 펴 둔 채로 둔다
+  function keptFold(s, title, cls, key) {
+    const fold = foldBox(title, cls);
+    fold.el.open = !!s[key];
+    fold.el.addEventListener('toggle', () => { if (fold.el.isConnected) s[key] = fold.el.open; });
+    fold.summary.dataset.k = key;
+    return fold;
+  }
+
+  // 남는 돈(큰 숫자, 정직한 한 줄, 장부), 다녀간 손님(고르는 칸, −, + , 예약 칸), 조언, 접어 둔 계산
   function money(s, m, st) {
     const r = R();
-    const box = h('div', 'rp-money');
-    add(box, h('h3', 'rp-h4', r.mineOpen(m.label)));
-    if (!m.open) return add(box, h('p', 'rp-text', r.mineClosed(m.label)));
-    if (m.payments === null || m.payments === undefined || m.sales === null) return add(box, h('p', 'rp-text', X().moneyNone));
+    if (!m.open) return [h('p', 'rp-result', r.shut), h('p', 'rp-text', r.mineClosed(m.label))];
+    if (m.payments === null || m.payments === undefined || m.sales === null) return [h('p', 'rp-text', X().moneyNone)];
 
     const n = m.payments;
     const max = m.count;
     const step = h('div', 'rp-step');
     step.setAttribute('role', 'group');
     const lid = s.id + '-pay';
-    const label = h('span', 'rp-step-label', r.visits);
+    const label = h('h3', 'rp-step-label', r.visits);
     label.id = lid;
     step.setAttribute('aria-labelledby', lid);
     const less = stepButton(s, 'M5 10h10', r.visits + ' ' + C().condition.less, n <= 0, n - 1, 'pay-less');
@@ -195,55 +190,108 @@
     out.id = s.id + '-payv';
     less.setAttribute('aria-describedby', out.id);
     more.setAttribute('aria-describedby', out.id);
-    const given = add(h('div', 'rp-money-in'), add(step, label, add(h('div', 'rp-stepper'), less, out, more)), h('p', 'rp-muted', r.visitsNote));
+    const id = st.shops.find((x) => x.mine).id;
+    const given = add(h('div', 'rp-money-in'), add(step, label, add(h('div', 'rp-step-ctl'), shareRow(s, max, n), add(h('div', 'rp-stepper'), less, out, more))), pathFigs(st, id));
 
-    const calc = h('dl', 'rp-calc');
+    const fold = keptFold(s, r.calcTitle, 'rp-fold-calc', 'calcOpen');
+    const calc = h('dl', 'rp-ledger');
+    add(calc, ledgerRow(r.rate(m.count), r.rateValue(m.rate)));
+    add(fold.body, h('p', 'rp-muted', r.visitsHow), calc);
+
+    // 장부: 매출, 부가세와 식재료비를 뺀 돈, 인건비, 먹색 선, 남는 돈
     const goods = st.my && st.my.trade === 'goods';
-    [[r.rate(m.count), r.rateValue(m.rate)], [r.sales, C().won(m.sales)], [goods ? r.afterCostGoods : r.afterCost, C().won(m.afterCost)], [r.wage, C().won(m.wage)]]
-      .forEach(([k, v]) => add(calc, add(h('div', 'rp-calc-row'), h('dt', null, k), h('dd', null, v))));
-    const sum = add(h('div', 'rp-money-out'), calc,
-      h('p', 'rp-result ' + (m.profit < 0 ? 'is-loss' : 'is-gain'), m.profit >= 0 ? r.plus(C().won(m.profit)) : r.minus(C().won(-m.profit))),
-      h('p', 'rp-muted', r.profitNote));
-    sum.querySelector('.rp-result').setAttribute('role', 'status');
-    return add(box, scenario(s, m, st), given, sum);
+    const gain = m.profit >= 0;
+    const ledger = add(h('dl', 'rp-ledger rp-ledger-money'),
+      ledgerRow(r.sales, C().won(m.sales)),
+      ledgerRow(goods ? r.afterCostGoods : r.afterCost, C().won(m.afterCost)),
+      ledgerRow(r.wage, '− ' + C().won(m.wage)),
+      ledgerRow(gain ? r.ledgerLeft : r.ledgerShort, C().won(Math.abs(m.profit)), 'rp-led-total'),
+      ledgerRow(r.offNight[0], r.offNight[1], 'rp-led-off'));
+    const text = gain ? r.plus(C().won(m.profit)) : r.minus(C().won(-m.profit));
+    const answer = add(h('p', 'rp-result ' + (gain ? 'is-gain' : 'is-loss')), ...fig(text));
+    answer.setAttribute('role', 'status');
+    return [add(h('div', 'rp-money-out'), answer, h('p', 'rp-muted', r.profitNote), ledger), given, pathAdvice(st, id), fold.el];
   }
 
-  function scenario(s, m, st) {
-    const pricing = A.suggest && A.suggest.calc(st.my);
-    if (!pricing || !pricing.ready) return null;
-    const panel = h('section', 'rp-scenario');
-    const title = h('h4', 'rp-h4', '방문율이 달라지면 얼마가 남을까요?');
-    const label = h('label', 'rp-range-label', '방문율 가정');
-    const input = h('input', 'rp-range');
-    input.type = 'range'; input.min = '10'; input.max = '60'; input.step = '5';
-    input.value = String(s.assumedRate); input.id = s.id + '-rate'; input.dataset.k = 'visit-rate';
-    label.htmlFor = input.id;
-    const out = h('output', 'rp-range-value'); out.htmlFor = input.id;
-    const values = h('div', 'rp-scenario-values');
-    const result = h('p', 'rp-result');
-    const risk = h('p', 'rp-muted');
-    const next = h('p', 'rp-next');
-    const update = () => {
-      const q = sensitivity({ count: m.count, ticket: pricing.ticket, left: pricing.left, wage: m.wage, rate: Number(input.value) });
-      if (!q) { panel.hidden = true; return; }
-      s.assumedRate = q.rate;
-      out.textContent = q.rate + '%'; input.setAttribute('aria-valuetext', q.rate + '% 방문 가정');
-      result.textContent = '평균 가정 · 인건비를 빼면 ' + (q.expectedProfit < 0 ? '−' : '+') + C().won(Math.round(Math.abs(q.expectedProfit)));
-      result.className = 'rp-result ' + (q.expectedProfit < 0 ? 'is-loss' : 'is-gain');
-      risk.textContent = '약속 ' + m.count + '건 × ' + q.rate + '% = 평균 ' + q.expectedPayments.toFixed(1) + '건 결제 가정 · 모형상 인건비 미달 가능성 ' + (q.lossRisk * 100).toFixed(1) + '%';
-      next.textContent = '다음 약속 기준 제안 ' + q.recommended + '건 · 결제 ' + q.needed + '건에 필요한 약속 수' + (q.recommended > 20 ? ' (현재 조건 입력 한도 20건 초과)' : '');
-    };
-    input.addEventListener('input', update);
-    input.addEventListener('change', () => {
-      if (typeof s.opts.onPayments === 'function') s.opts.onPayments(Math.round(m.count * s.assumedRate / 100));
+  // 좁은 화면에서는 −, + 위 한 줄을 차지하고, 넓은 화면에서는 −, + 왼쪽에 들어간다(css/report.css).
+  // −, + 를 여러 번 누르지 않고 20%, 가정한 30%, 시범 목표 50%를 한 번에 견준다. 지금 수와 같은 칸이 눌린 칸이다
+  function shareRow(s, promised, now) {
+    const r = R();
+    const list = A.visit.shares(promised);
+    if (!list.length) return null;
+    const row = h('div', 'rp-share');
+    row.setAttribute('role', 'group');
+    row.setAttribute('aria-label', r.shareGroup);
+    list.forEach((x) => {
+      const b = button('rp-chip rp-share-chip', null, () => {
+        if (x.n !== now && typeof s.opts.onPayments === 'function') s.opts.onPayments(x.n);
+      });
+      b.setAttribute('aria-pressed', String(x.n === now));
+      b.dataset.k = 'pay-share-' + x.pct;
+      add(b, h('span', 'rp-chip-day', r.share(promised, x.n)), h('span', 'rp-chip-dow', x.tags.map((k) => r.shareTag[k]).join(' · ')));
+      add(row, b);
     });
-    update();
-    return add(panel, tag('손익 가정'), title,
-      add(h('div', 'rp-range-head'), label, out), input,
-      add(h('div', 'rp-range-ends'), h('span', null, '10%'), h('span', null, '60%')),
-      add(values, result, risk, next),
-      h('p', 'rp-note', '방문자 한 명이 결제 한 건을 하고, 각 약속이 서로 독립적으로 같은 비율로 이행된다는 설명용 모형이에요. 실제 손실 확률·수익을 예측하거나 보장하지 않아요. 전기·난방비와 결제 수수료는 빠져 있어요.'),
-      h('p', 'rp-note', '슬라이더를 놓으면 아래 방문 수를 가까운 정수로 바꿔요. −와 +로 한 명씩 비교할 수도 있어요.'));
+    return row;
+  }
+
+  // 예약한 사람과 온 사람: 칸 하나가 예약 하나다. 옅은 불빛 = 예약, 불빛 = 다녀감.
+  // 가는 중인 사람이 있을 때만 출발한 사람도 보인다
+  function pathFigs(st, id) {
+    const r = R();
+    const v = A.visit.row(st, id);
+    const sq = h('div', 'rp-sqs');
+    sq.setAttribute('aria-hidden', 'true');
+    for (let i = 0; i < v.promised; i += 1) add(sq, h('span', 'rp-sq' + (i < v.came ? ' is-came' : '')));
+    const figs = h('dl', 'rp-ledger rp-ledger-path');
+    [[r.path.promised, v.promised], [r.path.left, v.left], [r.path.came, v.came]].filter((x, i) => i !== 1 || v.left > v.came)
+      .forEach(([k, n]) => add(figs, ledgerRow(k, r.visitsValue(n))));
+    return add(h('div', 'rp-path-figs'), sq, figs);
+  }
+  // 조언 한 문장(16/600)과 그 까닭. 3명 이상 오면 하룻밤만 보고 낮추라고 하지 않는다. 아무도 안 오면 있는 그대로 말한다
+  function pathAdvice(st, id) {
+    const r = R();
+    const tip = A.visit.advice(st, id);
+    // 내가 도착해서 늘어난 한 명은 그렇다고 말한다. 손님 수를 손으로 바꾼 뒤에는 말하지 않는다
+    const me = st.visit && st.visit.id === id && st.visit.step === 'here' && st.payments === null;
+    const kind = !tip ? null : tip.kind === 'keep' || tip.kind === 'less' ? 'enough' : tip.kind === 'none' ? 'empty' : tip.kind;
+    return add(h('div', 'rp-path'), kind ? h('p', 'rp-path-next', keep(r.next[kind](tip))) : null,
+      h('p', 'rp-muted', r.pathNote + (me ? ' ' + r.pathMe : '') + (tip ? ' ' + r.noShow : '')));
+  }
+  function path(st, id) {
+    return add(h('div', 'rp-path-all'), pathFigs(st, id), pathAdvice(st, id));
+  }
+  // 다른 가게에 갔다면 그 가게의 것을 따로 보인다
+  function visited(st) {
+    const id = st.visit ? st.visit.id : null;
+    const shop = id && A.alley.shopOf(st, id);
+    if (!shop || shop.mine) return null;
+    return add(h('section', 'rp-card rp-tonight'), add(h('div', 'rp-card-head'), tag(C().tag.virtual), h('h2', 'rp-h3', A.alley.label(shop))), path(st, id));
+  }
+
+  // 다음에는: 세 가지 가운데 하나를 가게가 고른다
+  function nextPart(s, st) {
+    if (!owns(s) || !A.decide || typeof s.opts.onNext !== 'function') return null;
+    const sec = h('section', 'rp-card rp-next');
+    const title = h('h2', 'rp-h3', C().next.title);
+    title.id = s.id + '-next';
+    sec.setAttribute('aria-labelledby', title.id);
+    const list = h('div', 'rp-next-list');
+    A.decide.choices(st).forEach((x) => {
+      const b = button('rp-next-btn', null, () => { if (!x.off) s.opts.onNext(x.id); });
+      if (x.off) b.setAttribute('aria-disabled', 'true');
+      b.dataset.k = 'next-' + x.id;
+      add(list, add(b, h('span', 'rp-next-name', x.title), h('span', 'rp-next-text', keep(x.text))));
+    });
+    return add(sec, title, list);
+  }
+
+  // 눌러서 펴는 칸
+  function foldBox(title, cls) {
+    const el = h('details', 'rp-fold ' + cls);
+    const summary = h('summary', 'rp-fold-top', title);
+    const body = h('div', 'rp-fold-body');
+    add(el, summary, body);
+    return { el, summary, body };
   }
 
   // 조건 화면의 단추와 같은 모양: 둥근 회색 바탕에 선으로 그린 −, +
@@ -270,15 +318,24 @@
     const st = s.opts.state;
     let sig = 'none';
     if (st && st.result && A.alley && typeof A.alley.night === 'function') {
-      sig = JSON.stringify([A.alley.night(st), st.my && st.my.trade, owns(s)]);
+      sig = JSON.stringify([A.alley.night(st), st.my && st.my.trade, st.visit, owns(s), s.town]);
     }
     if (sig === s.sig) return;
     s.sig = sig;
     const focusKey = s.tonight && s.tonight.contains(document.activeElement) ? document.activeElement.dataset.k : null;
     const next = tonight(s);
-    if (s.tonight) s.tonight.remove();
-    s.tonight = next;
-    if (next) s.shopPanel.insertBefore(next, s.real);
+    const town = !!next && owns(s) && s.town;
+    s.side.el.hidden = !next || !owns(s);
+    s.side.set(town ? 'town' : 'shop');
+    (s.parts || []).forEach((el) => el.remove());
+    s.tonight = town ? null : next;
+    s.parts = (town ? [A.buyer.view(st)] : next ? [next, owns(s) ? visited(st) : null, nextPart(s, st)] : []).filter(Boolean);
+    s.parts.forEach((el) => s.root.insertBefore(el, s.realFold.el));
+    // 하룻밤을 해 본 뒤에는 실제 기록을 접어 둔다. 실제 밤만 보러 왔으면 바로 편다
+    s.realFold.el.classList.toggle('is-only', !next);
+    if (!next) s.realFold.el.open = true;
+    else if (!s.realSeen) s.realFold.el.open = false;
+    s.realSeen = true;
     if (next && focusKey) {
       const f = next.querySelector('[data-k="' + focusKey + '"]');
       if (f) f.focus();
@@ -288,6 +345,8 @@
   // ---------- 2. 실제 기록 ----------
   // 세로축은 밤마다 그 밤의 가장 큰 값에 맞춘다. 한 밤의 튀는 값이 다른 밤의 그래프를 납작하게 만들지 않게 한다.
   // 밤끼리 견주는 숫자는 위의 '저녁을 100으로 보면' 막대가 맡는다
+  // 가려진 업종 칸마다 3건을 넣어 본 다섯 밤의 값 (FACTS: 39.7%)
+  const HIDDEN_ALL = 39.7;
   const popScale = (q) => A.charts.niceScale(Math.max(...q.pop.map((p) => p[2])));
   const payScale = (q) => A.charts.niceScale(Math.max(...q.pay.map((w) => w[1] || 0)));
 
@@ -295,7 +354,7 @@
   function gutterOf(s) {
     const num = C().num;
     const ticks = new Set();
-    A.nights.nights.forEach((q) => [popScale(q), payScale(q)].forEach((sc) => {
+    s.data.nights.forEach((q) => [popScale(q), payScale(q)].forEach((sc) => {
       for (let v = 0; v <= sc.max; v += sc.step) ticks.add(num(v));
     }));
     return A.charts.gutter([...ticks], s.root);
@@ -303,7 +362,7 @@
 
   function chartSpecs(s, n) {
     const r = R(), x = X(), num = C().num;
-    const foods = A.nights.food.length;
+    const foods = s.data.food.length;
     const pop = popScale(n);
     const pay = payScale(n);
     const gutter = gutterOf(s);
@@ -312,7 +371,7 @@
     const label = (title) => title + ', ' + r.nightLabel(n);
     return {
       pop: {
-        kind: 'band', label: label(r.popTitle), gutter, yMax: pop.max, step: pop.step,
+        kind: 'band', label: label(r.popTitle(s.data.place)), gutter, yMax: pop.max, step: pop.step,
         items: n.pop.map((p) => ({ m: p[0], lo: p[1], hi: p[2] })),
         means: { eve: mn.popEve, late: mn.popNight }, text: text(r.popUnit),
         read: (it) => x.clock(it.m) + ' ' + num((it.lo + it.hi) / 2) + r.popUnit
@@ -326,14 +385,16 @@
     };
   }
 
-  // 막대 한 줄. 가려진 값 구간(zone)은 채운 막대 뒤에 깔고, 표시선(mark)은 옆으로 옮겨 그린다
-  function indexRow(label, extra) {
-    const row = h('div', 'rp-ix-row');
+  // 가는 막대 한 줄. 값은 막대 끝에 적는다. 가려진 값 구간(zone)은 채운 막대 뒤에 옅게 깔고, 표시선(mark)은 옆으로 옮겨 그린다
+  function indexRow(label, extra, kind) {
+    const row = h('div', 'rp-ix-row is-' + kind);
     const num = h('span', 'rp-ix-num');
+    const sr = h('span', 'sr-only');
     const track = h('div', 'rp-ix-track');
-    track.setAttribute('aria-hidden', 'true');
     const fill = h('span', 'rp-ix-fill');
-    const out = { row, num, track, fill };
+    const bar = add(h('div', 'rp-ix-bar'), track, num);
+    bar.setAttribute('aria-hidden', 'true');
+    const out = { row, num, track, fill, sr };
     if (extra) {
       out.zone = h('span', 'rp-ix-zone');
       out.mark = add(h('span', 'rp-ix-mark'), h('span', 'rp-ix-mark-line'));
@@ -342,7 +403,7 @@
     } else {
       add(track, fill);
     }
-    add(row, h('span', 'rp-ix-label', label), num, track, out.note);
+    add(row, add(h('span', 'rp-ix-label', label), sr), bar, out.note);
     return out;
   }
 
@@ -352,17 +413,11 @@
     return Math.ceil(big / 50) * 50;
   }
 
-  // 눈금: 0, 저녁(100), 끝값. 끝값이 100이면 가운데에 50을 둔다
-  function indexScale(top) {
-    const marks = top === 100 ? [0, 50, 100] : [0, 100, top];
-    const scale = h('div', 'rp-ix-scale');
-    scale.setAttribute('aria-hidden', 'true');
-    marks.forEach((v) => {
-      const t = h('span', null, String(v));
-      t.style.setProperty('--at', (v / top) * 100 + '%');
-      add(scale, t);
-    });
-    return scale;
+  // 기준선 하나: 저녁(100)의 자리에 '저녁 수준'이라고 적는다. 눈금과 범례 상자는 두지 않는다
+  function indexRef() {
+    const ref = add(h('div', 'rp-ix-ref'), h('span', null, R().evenLevel));
+    ref.setAttribute('aria-hidden', 'true');
+    return ref;
   }
 
   function buildReal(s) {
@@ -374,34 +429,60 @@
     // 제목 바로 아래에 고른 밤의 두 숫자와 모든 밤의 범위를 두어 한 문장이 몇 초 안에 읽히게 한다
     const top = h('div', 'rp-real-top');
     const words = h('div', 'rp-real-words');
-    const headline = add(h('h2', 'rp-headline'), tag(C().tag.real), h('span', 'rp-headline-text', keep(r.realTitle)));
+    const headline = add(h('h2', 'rp-headline'), tag(C().tag.real), h('span', 'rp-headline-text', keep(fell(s.data) ? r.realTitle : r.realTitlePlain)));
     headline.id = hid;
-    s.body = h('p', 'rp-lead');
-    s.range = h('p', 'rp-line');
+    headline.dataset.real = '';
+    // 위의 문장과 막대는 기록한 밤들의 평균이다. 첫 화면의 수와 같다. 하루씩은 아래를 펴서 본다
+    const mean = (key) => A.about.mean(s.data, key);
+    const pop = mean('popRatio');
+    const pay = mean('payRatio');
+    const payMax = mean('payRatioMax');
+    const all = s.data.nights;
+    const lead = h('p', 'rp-lead', keep(r.realMean(all.length, s.data.place, pop, pay)));
+    // 모든 밤에 맞을 때만 '모두 그랬어요'라고 쓴다
+    // 밤마다의 범위(53~62% 같은)는 FACTS에 없는 수라서 여기에 적지 않는다. 하루씩은 아래를 펴서 본다
+    const span = null;
+    s.body = h('p', 'rp-line');
     s.extend = h('p', 'rp-extend');
-    add(top, add(words, headline, s.body, s.range, s.extend));
+    add(top, add(words, headline, lead, span));
 
     const fig = h('figure', 'rp-index');
     add(fig, h('figcaption', 'rp-index-title', keep(r.indexTitle)));
-    s.ixPop = indexRow(r.indexPop, false);
-    s.ixPay = indexRow(r.indexPay, true);
-    s.ixTop = indexTop(A.nights.nights);
-    s.ix = add(h('div', 'rp-ix'), s.ixPop.row, s.ixPay.row, indexScale(s.ixTop));
-    s.ix.style.setProperty('--base', (100 / s.ixTop) * 100 + '%');
-    add(fig, s.ix);
+    // 저녁을 100으로 본 막대. 막대 폭은 끝값(보통 100)에 대한 비율이다
+    const ixPop = indexRow(r.indexPop, false, 'people');
+    const ixPay = indexRow(r.indexPay, true, 'pay');
+    const ixTop = indexTop(all);
+    const at = (v) => (Math.max(0, Math.min(ixTop, v)) / ixTop) * 100;
+    ixPop.num.textContent = String(pop);
+    ixPop.sr.textContent = ' ' + pop;
+    ixPop.fill.style.transform = 'scaleX(' + at(pop) / 100 + ')';
+    ixPop.num.style.setProperty('--atv', String(at(pop) / 100));
+    ixPay.num.textContent = String(pay);
+    ixPay.sr.textContent = ' ' + pay;
+    ixPay.fill.style.transform = 'scaleX(' + at(pay) / 100 + ')';
+    ixPay.num.style.setProperty('--atv', String(at(pay) / 100));
+    ixPay.zone.style.transform = 'scaleX(' + at(payMax) / 100 + ')';
+    // 표시선 상자는 막대만큼 넓다. transform으로 밀면 상자가 막대 밖으로 나가므로 left로 옮긴다
+    ixPay.mark.style.left = at(payMax) + '%';
+    // 다섯 밤의 값은 FACTS 그대로 적는다(밤마다 반올림한 수의 평균이 아니라 기록 전체에서 낸 39.7)
+    ixPay.note.textContent = r.indexMax(HIDDEN_ALL);
+    ixPay.note.classList.toggle('rp-ix-note-end', at(payMax) > 55);
+    ixPay.note.style.setProperty('--atv', String(at(payMax) / 100));
+    const ix = add(h('div', 'rp-ix'), indexRef(), ixPop.row, ixPay.row);
+    ix.style.setProperty('--basev', String(100 / ixTop));
+    add(fig, ix);
     // 가려진 업종마다 3건을 넣은 가정으로, 실제 상한은 아니다.
     s.hidden = h('p', 'rp-note');
-    add(fig, s.hidden);
     const src = A.sources && A.sources.open && A.sources.open[0];
     if (src) add(fig, h('p', 'rp-src', dataName(src.name) + ' (' + src.id + ')'));
     // 처음 화면의 45.2%는 다른 자료와 기간의 값이라고 밝힌다
-    add(fig, h('p', 'rp-src rp-other', keep(r.otherRatio)));
+    const other = h('p', 'rp-src rp-other', keep(r.otherRatio));
     add(top, fig);
     add(sec, top);
 
     // 밤 고르기
     s.chips = h('div', 'rp-nights');
-    A.nights.nights.forEach((n, i) => {
+    s.data.nights.forEach((n, i) => {
       const b = button('rp-chip', null, () => {
         if (s.night === i) return;
         s.night = i;
@@ -411,7 +492,6 @@
       b.setAttribute('aria-label', r.nightLabel(n) + ', ' + (n.rain ? r.rain : r.dry));
       add(s.chips, b);
     });
-    add(sec, s.chips);
 
     // 그래프 두 개와 표. 고른 밤은 바로 위의 단추가 보여 준다
     const charts = h('div', 'rp-charts');
@@ -433,13 +513,16 @@
       add(f, cap, host, table, h('p', 'rp-note', note));
       return { f, host, table };
     };
-    s.popFig = figure(r.popTitle, r.popNote);
+    s.popFig = figure(r.popTitle(s.data.place), r.popNote);
     s.payFig = figure(r.payTitle, r.payNote);
     add(charts, add(h('div', 'rp-figs-grid'), s.popFig.f, s.payFig.f));
-    add(sec, charts);
 
+    // 결론은 보이는 자리에, 긴 설명과 그래프는 눌러서 편다. 펴면 그래프가 그 폭으로 다시 그려진다
+    add(sec, h('p', 'rp-so', keep(r.realSo)));
     s.lines = h('div', 'rp-lines');
-    add(sec, s.lines);
+    const more = foldBox(r.moreTitle, 'rp-fold-real');
+    add(more.body, s.chips, s.body, s.extend, s.hidden, other, s.lines, charts);
+    add(sec, more.el);
     return sec;
   }
 
@@ -453,10 +536,10 @@
     });
   }
 
-  function popTable(n) {
+  function popTable(s, n) {
     const r = R(), x = X(), num = C().num;
     const t = popRows(n);
-    return table(r.popTitle, r.nightLabel(n) + (n.rain ? ' · ' + r.rain : ''), [r.tableTime, r.tablePop], [
+    return table(r.popTitle(s.data.place), r.nightLabel(n) + (n.rain ? ' · ' + r.rain : ''), [r.tableTime, r.tablePop], [
       { part: 'eve', title: r.evening, rows: t.rows.filter((q) => q.min < 240), mean: t.eve },
       { part: 'late', title: r.night, rows: t.rows.filter((q) => q.min >= 240), mean: t.night }
     ], (q) => [x.clock(q.min), q.mid === null ? '' : num(q.mid)], (v) => [x.tableMean, num(v)]);
@@ -505,30 +588,15 @@
 
   function updateNight(s) {
     const r = R();
-    const all = A.nights.nights;
+    const all = s.data.nights;
     if (!(s.night >= 0 && s.night < all.length)) s.night = all.length - 1;
     const n = all[s.night];
-    s.body.textContent = keep(r.realBody(n));
-    // 모든 밤에 맞을 때만 '모두 그랬어요'라고 쓴다
-    const every = all.every((q) => q.payRatio < q.popRatio && q.payRatioMax < q.popRatio);
-    s.range.textContent = every ? keep(r.realRange(all.length, A.nights.range)) : '';
-    s.range.hidden = !every;
+    s.body.textContent = keep(r.realBody(n, s.data.place));
     const ext = extension(n);
-    s.extend.textContent = '연장 시간대 22:00~23:30 · 저녁 대비' + '\n' +
-      '인구 ' + ext.pop + '%  /  공개 결제 ' + ext.pay + '%' + '\n' +
-      '기록 시각 기준 · 결제 9칸 중 ' + ext.observed + '칸 관측';
+    s.extend.textContent = '22시~23시 30분만 저녁과 견주면' + '\n' +
+      '인구 ' + ext.pop + '% · 공개 결제 ' + ext.pay + '%' + '\n' +
+      '결제는 9칸 중 ' + ext.observed + '칸을 기록했어요';
 
-    // 저녁을 100으로 본 막대. 막대 폭은 끝값(보통 100)에 대한 비율이다
-    const at = (v) => (Math.max(0, Math.min(s.ixTop, v)) / s.ixTop) * 100;
-    s.ixPop.num.textContent = String(n.popRatio);
-    s.ixPop.fill.style.transform = 'scaleX(' + at(n.popRatio) / 100 + ')';
-    s.ixPay.num.textContent = String(n.payRatio);
-    s.ixPay.fill.style.transform = 'scaleX(' + at(n.payRatio) / 100 + ')';
-    s.ixPay.zone.style.transform = 'scaleX(' + at(n.payRatioMax) / 100 + ')';
-    s.ixPay.mark.style.transform = 'translateX(' + at(n.payRatioMax) + '%)';
-    s.ixPay.note.textContent = r.indexMax(n.payRatioMax);
-    s.ixPay.note.classList.toggle('rp-ix-note-end', at(n.payRatioMax) > 55);
-    s.ixPay.note.style.setProperty('--at', at(n.payRatioMax) + '%');
     s.hidden.textContent = keep(r.hidden(n.payRatioMax, n, all));
 
     [...s.chips.children].forEach((b, i) => b.setAttribute('aria-pressed', i === s.night ? 'true' : 'false'));
@@ -536,152 +604,22 @@
     const spec = chartSpecs(s, n);
     if (s.popChart) s.popChart.update(spec.pop); else s.popChart = A.charts.mount(s.popFig.host, spec.pop);
     if (s.payChart) s.payChart.update(spec.pay); else s.payChart = A.charts.mount(s.payFig.host, spec.pay);
-    s.popFig.table.replaceChildren(popTable(n));
+    s.popFig.table.replaceChildren(popTable(s, n));
     s.payFig.table.replaceChildren(payTable(n));
 
     // 아래 문장들: 이날의 혼잡도, 그래서
     s.lines.textContent = '';
     add(s.lines, h('p', 'rp-line', r.crowd(n.crowd)));
-    add(s.lines, h('p', 'rp-so', r.realSo));
   }
 
-  // ---------- 3. 실제 골목에서는 (계획과 물어본 답), 기록 기간, 출처, 처음부터 ----------
-  function buildContacts() {
-    const q = A.survey && A.survey.contactSummary && A.survey.contactSummary();
-    if (!q) return null;
-    const sec = h('section', 'rp-card rp-contact');
-    const stats = h('dl', 'rp-kpis');
-    [['전화 시도', q.tried + '곳'], ['응답', q.answered + '곳'], ['응답률', q.responseRate + '%']].forEach(([k, v]) =>
-      add(stats, add(h('div', 'rp-kpi'), h('dt', null, k), h('dd', null, v))));
-    add(sec, add(h('div', 'rp-card-head'), tag('실제 접촉 기록'), h('h2', 'rp-h3', '성수 상인에게 물어보고 있어요')),
-      h('p', 'rp-muted', q.asOf + ' 기준 · 가게 이름은 공개하지 않아요'), stats,
-      h('p', 'rp-text', q.unanswered + '곳은 거절 또는 연결되지 않았어요. 응답률은 전화에 응답한 비율이며 참여 의향이나 서비스 이용 전환율이 아니에요.'));
-    if (q.dmSent) add(sec, h('p', 'rp-text', 'DM ' + q.dmSent + '곳 발송 · ' + (q.dmAnswered === null ? '회신 집계 대기' : '회신 ' + q.dmAnswered + '곳')));
-    const opinions = A.survey.opinionSummary();
-    if (!opinions.hasSeongsuOpinions) add(sec, h('p', 'rp-note', '응답 내용·참여 의향·상인 발언은 아직 이 기록에 없어요.'));
-    add(sec, h('p', 'rp-note', '사전 의견 조사이며 참여 계약을 맺은 곳으로 집계하지 않아요. 전화 응답률만으로 상인회 채널의 효과를 입증할 수는 없어요.'));
-    opinions.rows.forEach(v => {
-      add(sec, h('h3', 'rp-h4', v.label),
-        h('p', 'rp-text', v.when + ' · ' + v.asked + '곳 · 전화 응답과 별도 집계'),
-        h('p', 'rp-muted', '긍정 ' + v.yes + '곳 · 조건부 ' + v.conditional + '곳 · 거절 ' + v.no + '곳'));
-      if (v.pledgesMedian !== null) add(sec, h('p', 'rp-text', '필요한 약속 수 가운데 값 ' + v.pledgesMedian + '건'));
-      if (v.shopsMedian !== null) add(sec, h('p', 'rp-text', '함께 열 이웃 수 가운데 값 ' + v.shopsMedian + '곳'));
-    });
-    opinions.quotes.forEach(v => add(sec, h('blockquote', 'rp-quote', '“' + v.text + '” — 익명 상인 · ' + v.when)));
-    if (opinions.other) {
-      const o = opinions.other;
-      add(sec, h('h3', 'rp-h4', '다른 권역 · 확산 참고 조사'),
-        h('p', 'rp-text', o.when + ' · 응답 ' + o.asked + '곳 중 긍정 의견 ' + o.positive + '곳'),
-        h('p', 'rp-note', '성수 조사와 합산하지 않으며 참여 매장 수가 아니에요.'));
-    }
-    return sec;
-  }
-
-  function buildOperations(s) {
-    const panel = h('section', 'rp-tab-panel');
-    const main = h('section', 'rp-card rp-operations');
-    add(main, add(h('div', 'rp-card-head'), tag('8주 시범 목표 · 가정'), h('h2', 'rp-h3', '열린 밤을 기록하고, 다음 운영을 결정해요')),
-      h('p', 'rp-text', '성수 골목 한 곳의 8주 운영을 가정해 보세요. 실제 운영 성과가 아니며, 입력을 바꾸면 목표와 비용 비교가 함께 달라져요.'));
-    const controls = h('div', 'rp-controls');
-    const fields = {};
-    const specs = [
-      ['nights', '점등한 밤', 0, 16, 1, 8, '밤'],
-      ['rate', '약속 대비 방문율', 10, 60, 5, 30, '%'],
-      ['repeat', '가게 재참여율', 0, 100, 10, 60, '%'],
-      ['budget', '8주 운영비 가정', 0, 2000000, 50000, 500000, '원']
-    ];
-    const kpis = h('dl', 'rp-kpis rp-kpis-four');
-    const nodes = ['점등한 밤 / 제안 16밤', '22시 이후 방문 · 결제 가정', '다시 참여할 가게 / 후보 10곳', '점등 1밤당 운영비'].map(k => {
-      const v = h('dd'); const note = h('p', 'rp-note');
-      add(kpis, add(h('div', 'rp-kpi'), h('dt', null, k), v, note)); return { v, note };
-    });
-    const gates = h('ul', 'rp-gates');
-    const checks = ['점등 성공 50% 이상', '방문율 30% 이상', '가게 재참여 60% 이상'].map(t => {
-      const li = h('li'); const label = h('span', null, t); const value = h('strong'); add(gates, add(li, label, value)); return { li, value };
-    });
-    const decision = h('p', 'rp-decision'); decision.setAttribute('role', 'status');
-    const efficiency = h('p', 'rp-note');
-    const update = () => {
-      const q = operating(Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, Number(v.input.value)])));
-      Object.entries(fields).forEach(([k, v]) => { v.out.textContent = C().num(q[k]) + v.unit; });
-      nodes[0].v.textContent = q.nights + '밤'; nodes[0].note.textContent = '점등률 ' + q.litRate.toFixed(1) + '%';
-      nodes[1].v.textContent = C().num(Math.round(q.visits)) + '명 / ' + C().num(Math.round(q.payments)) + '건'; nodes[1].note.textContent = '1명당 1결제 가정 · 추가 방문 효과 아님';
-      nodes[2].v.textContent = q.repeatShops.toFixed(0) + '곳'; nodes[2].note.textContent = '재참여율 ' + q.repeat + '% 가정';
-      nodes[3].v.textContent = q.perNight === null ? '계산 불가' : C().won(Math.round(q.perNight)); nodes[3].note.textContent = '입력 운영비 ÷ 점등한 밤';
-      checks.forEach((c, i) => { c.value.textContent = q.checks[i] ? '기준 충족' : '기준 미달'; c.li.classList.toggle('is-met', q.checks[i]); });
-      decision.textContent = q.go ? '가정상 기준 충족 · 유료 운영 제안을 검토해요' : '가정상 기준 미달 · 조건을 고치고 시범을 더 검토해요';
-      decision.classList.toggle('is-met', q.go);
-      efficiency.textContent = q.perVisit === null ? '점등한 밤과 방문이 없으면 1밤·1방문당 비용을 계산하지 않아요.' : '방문 1건당 운영비 가정 ' + C().won(Math.round(q.perVisit)) + '. 전체 사업비·추가 매출·비교 행사 자료가 없어 투자 수익률이나 축제 대비 절감액은 계산하지 않아요.';
-    };
-    specs.forEach(([key, text, min, max, step, value, unit]) => {
-      const wrap = h('div', 'rp-control'); const label = h('label', 'rp-range-label', text);
-      const input = h('input', 'rp-range'); input.type = 'range'; input.min = min; input.max = max; input.step = step; input.value = value; input.id = s.id + '-op-' + key;
-      label.htmlFor = input.id; const out = h('output', 'rp-range-value'); out.htmlFor = input.id;
-      fields[key] = { input, out, unit }; input.addEventListener('input', update);
-      add(controls, add(wrap, add(h('div', 'rp-range-head'), label, out), input));
-    });
-    add(main, controls, kpis,
-      h('p', 'rp-note', '방문 수 가정은 점등한 밤 × 가게 5곳 × 가게당 약속 10건 × 방문율. 8주 금·토 16밤, 후보 가게 10곳 기준이에요. 방문과 결제는 시범에서 따로 기록해야 해요.'),
-      h('p', 'rp-note', '4주 운영 목표는 금·토 8밤 중 5밤 점등이에요. 아래 8주 유료 운영 검토 기준과는 별도의 목표 가정이에요.'),
-      h('h3', 'rp-h4', '유료 운영을 제안할지 살펴보는 기준'), gates, decision,
-      h('p', 'rp-note', '이용료는 기존 제안서의 상권당 연 300만~500만 원 가정이에요. 구매 의사와 예산 사용 가능 여부는 확인 전이며, 위 운영비 입력과는 별개예요.'),
-      h('p', 'rp-note', '50·30·60%는 이번 시나리오의 검토 기준이에요. 실제 유료 전환에는 손익·민원·구매자의 예산과 의사 확인이 더 필요해요. 기존 기획의 손해 없는 가게 70% 목표도 별도로 검증해요.'), efficiency);
-    update();
-    const partners = h('section', 'rp-card');
-    add(partners, add(h('div', 'rp-card-head'), tag('협의 전 · 제안'), h('h2', 'rp-h3', '함께 시험해 볼 세 가지')));
-    const cards = h('div', 'rp-partners');
-    [['카드사', '점등한 밤의 결제 혜택', '동의한 가게에서 혜택을 둔 밤과 안 둔 밤의 실제 결제를 비교해요. 재원·기간·데이터 제공은 협의가 필요해요.'],
-      ['지도 서비스', '오늘 늦게 여는 가게 목록', '가게의 동의를 받아 개점 여부와 종료 시각을 전달하는 시험을 제안해요. 클릭 뒤 실제 방문을 따로 확인해요.'],
-      ['로컬 팝업', '낮의 방문을 밤 골목으로', '팝업 방문객이 고른 골목 가게의 약속·방문을 기록해요. 안내를 본 수와 방문 수를 구분해 비교해요.']].forEach(([name, title, text]) =>
-      add(cards, add(h('article', 'rp-partner'), h('p', 'rp-note', name), h('h3', 'rp-h4', title), h('p', 'rp-text', text))));
-    add(partners, cards);
-    const road = h('section', 'rp-card');
-    add(road, add(h('div', 'rp-card-head'), tag('확산 후보 리서치'), h('h2', 'rp-h3', '성수에서 확인한 뒤, 다음 골목으로')));
-    const list = h('ol', 'rp-roadmap');
-    [['1단계 · 8주 시범 제안', '성수2가 카페거리 · 성수초 골목', '참여 가게와 운영 장소는 협의 전이에요.'],
-      ['2단계 · 성동구 후보', '뚝섬·서울숲 · 왕십리', '예비 후보 10곳 · 참여 응답 수가 아니에요.'],
-      ['3단계 · 서울 후보', '연남 · 망원 · 혜화 · 성신여대', '예비 후보 20곳 · 성수 조사와 합산하지 않아요.']].forEach(([step, name, text]) =>
-      add(list, add(h('li'), h('p', 'rp-note', step), h('h3', 'rp-h4', name), h('p', 'rp-text', text))));
-    add(road, list);
-    return add(panel, main, partners, road);
-  }
-
-  function buildTabs(s) {
-    const tabs = h('div', 'rp-tabs'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', '보고서 보기');
-    const panels = [s.shopPanel, s.operations];
-    const names = ['가게 손익·성수 데이터', '상인회·지자체'];
-    const choose = index => {
-      panels.forEach((p, i) => {
-        p.hidden = i !== index;
-        s.tabButtons[i].setAttribute('aria-selected', String(i === index));
-        s.tabButtons[i].tabIndex = i === index ? 0 : -1;
-      });
-      s.activeTab = index;
-      s.title.textContent = index ? '골목 운영 리포트' : (s.opts.state && s.opts.state.result ? R().title : R().titleReal);
-    };
-    s.tabButtons = panels.map((p, i) => {
-      const b = button('rp-tab', names[i], () => choose(i));
-      b.id = s.id + '-tab-' + i; p.id = s.id + '-panel-' + i;
-      b.dataset.reportTab = i ? 'operations' : 'shop';
-      b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', p.id);
-      p.setAttribute('role', 'tabpanel'); p.setAttribute('aria-labelledby', b.id);
-      b.addEventListener('keydown', e => {
-        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
-        e.preventDefault(); const next = e.key === 'Home' ? 0 : e.key === 'End' ? 1 : 1 - i;
-        choose(next); s.tabButtons[next].focus();
-      });
-      add(tabs, b); return b;
-    });
-    choose(0); return tabs;
-  }
-
+  // ---------- 3. 실제 골목에서는 (계획과 물어본 답), 기록 기간, 출처 ----------
   function buildPlan(s) {
     const r = R();
     const sec = h('section', 'rp-card rp-plan');
-    const asked = A.survey ? A.survey.lines() : [];
-    [[r.planTitle, r.plan]].concat(asked.length ? [[C().survey.title, asked]] : []).forEach(([t, lines], i) => {
-      const title = h('h2', 'rp-h3', t);
-      if (i === 0) { title.id = s.id + '-plan'; sec.setAttribute('aria-labelledby', title.id); }
+    // 가게에 물어본 답은 상인회·자치구용 보기에만 둔다 (js/buyer.js)
+    [[r.planTitle, r.plan]].forEach(([t, lines], i) => {
+      // 첫 제목은 펴는 줄이 이미 말했다
+      const title = i === 0 ? null : h('h2', 'rp-h3', t);
       const list = h('ul', 'rp-plan-list');
       lines.forEach((x) => add(list, h('li', null, keep(x))));
       add(sec, title, list);
@@ -691,34 +629,27 @@
 
   function buildEnd(s) {
     const end = h('div', 'rp-end');
-    add(end, h('p', 'rp-muted', R().collected(A.nights)));
-    const row = h('div', 'rp-end-actions');
-    add(row, button('rp-btn rp-btn-quiet', C().header.sources, () => { if (typeof s.opts.onSources === 'function') s.opts.onSources(); }));
-    s.again = button('rp-btn rp-btn-main', R().again, () => { if (typeof s.opts.onAgain === 'function') s.opts.onAgain(); });
-    add(row, s.again);
-    return add(end, row);
+    add(end, h('p', 'rp-muted', R().realSource + ' ' + R().collected(s.data)));
+    return add(end, button('btn rp-btn', C().header.sources, () => { if (typeof s.opts.onSources === 'function') s.opts.onSources(); }));
   }
 
-  // 마지막 버튼: onAgain이 없으면 빼고, againText가 있으면 그 글자를 쓴다
-  function updateEnd(s) {
-    const on = typeof s.opts.onAgain === 'function';
-    const text = typeof s.opts.againText === 'string' && s.opts.againText ? s.opts.againText : R().again;
-    if (s.again.textContent !== text) s.again.textContent = text;
-    if (s.again.hidden === on) s.again.hidden = !on;
-  }
-
-  function build(host) {
+  function build(host, data) {
     serial += 1;
-    const s = { host, id: 'rp' + serial, opts: {}, night: A.nights.nights.length - 1, table: false, sig: null, tonight: null, assumedRate: 30, activeTab: 0 };
+    const s = { host, data, id: 'rp' + serial, opts: {}, night: data.nights.length - 1, table: false, sig: null, tonight: null };
     s.root = h('div', 'rp');
     // 보고서 화면에는 다른 제목이 없으므로 이것이 h1이다
     s.title = h('h1', 'rp-title', R().title);
-    add(s.root, add(h('header', 'rp-head'), s.title));
+    // 같은 밤을 가게가 보는 것과 상인회, 자치구가 보는 것
+    const by = C().buyer;
+    s.side = A.dom.radios({ kind: 'seg seg-fill rp-side', label: by.switchLabel, options: [{ value: 'shop', text: by.shop }, { value: 'town', text: by.town }],
+      onChange: (v) => { s.town = v === 'town'; updateTonight(s); } });
+    add(s.root, add(h('header', 'rp-head'), s.title), s.side.el);
+    s.realFold = foldBox(R().realFold(data.place), 'rp-fold-wide rp-fold-night');
     s.real = buildReal(s);
-    s.real.dataset.reportSection = 'data';
-    s.shopPanel = add(h('section', 'rp-tab-panel'), s.real, buildContacts(), buildPlan(s));
-    s.operations = buildOperations(s);
-    add(s.root, buildTabs(s), s.shopPanel, s.operations, buildEnd(s));
+    add(s.realFold.body, s.real);
+    const plan = foldBox(R().planTitle, 'rp-fold-wide');
+    add(plan.body, buildPlan(s));
+    add(s.root, s.realFold.el, plan.el, buildEnd(s));
     host.replaceChildren(s.root);
     showTable(s);
     updateNight(s);
@@ -727,20 +658,15 @@
   }
 
   function render(host, opts) {
-    if (!host || !A.nights || !A.nights.nights || !A.nights.nights.length) return;
+    const data = A.nights;
+    if (!host || !data || !data.nights || !data.nights.length) return;
     let s = store.get(host);
-    if (!s || !host.contains(s.root)) s = build(host);
+    if (!s || !host.contains(s.root)) s = build(host, data);
     s.opts = opts || {};
-    if (!s.rateInitialized && s.opts.state && s.opts.state.my) {
-      const rate = s.opts.state.my.visitRate;
-      s.assumedRate = Number.isFinite(rate) && rate >= 0.1 && rate <= 0.6 ? Math.round(rate * 100) : 30;
-      s.rateInitialized = true;
-    }
     // 판정 없이 실제 밤만 보는 보고서에는 그 이름을 쓴다
-    const title = s.activeTab === 1 ? '골목 운영 리포트' : (s.opts.state && s.opts.state.result ? R().title : R().titleReal);
+    const title = s.opts.state && s.opts.state.result ? R().title : R().titleReal(data.place);
     if (s.title.textContent !== title) s.title.textContent = title;
     updateTonight(s);
-    updateEnd(s);
   }
 
   function destroy(host) {
@@ -759,22 +685,24 @@
     const t = C().sources;
     const root = h('div', 'sv');
     add(root, h('p', 'sv-intro', t.intro));
-    const list = h('ul', 'sv-list');
-    A.sources.open.forEach((o) => {
-      const li = h('li', 'sv-item');
-      add(li, add(h('h3', 'sv-name', dataName(o.name) + ' '), h('span', 'sv-id', o.id)));
+    // 자료 하나: 이름, [말, 값]의 줄, 원래 자리로 가는 길
+    const item = (name, rows, url, label) => {
       const dl = h('dl', 'sv-meta');
-      // 기간이 비어 있으면 js/nights.js의 기록 기간을 쓴다
-      const period = o.period || R().collected(A.nights);
-      add(dl, add(h('div'), h('dt', null, t.period), h('dd', null, period)));
-      add(dl, add(h('div'), h('dt', null, t.used), h('dd', null, o.used)));
-      const a = h('a', 'sv-link', t.open);
-      a.href = o.url;
+      rows.forEach(([k, v]) => add(dl, add(h('div'), h('dt', null, k), h('dd', null, v))));
+      const a = h('a', 'sv-link', label);
+      a.href = url;
       a.target = '_blank';
       a.rel = 'noopener noreferrer';
-      add(list, add(li, dl, a));
-    });
-    add(root, list);
+      return add(h('li', 'sv-item'), name, dl, a);
+    };
+    const list = h('ul', 'sv-list');
+    // 기간이 비어 있으면 js/nights.js의 기록 기간을 쓴다
+    A.sources.open.forEach((o) => add(list, item(add(h('h3', 'sv-name', dataName(o.name) + ' '), h('span', 'sv-id', o.id)),
+      [[t.period, o.period || R().collected(A.nights)], [t.used, o.used]], o.url, t.open)));
+    const m = A.sources.map;
+    const credit = h('h4', 'sv-name sv-credit', A.map.CREDIT);
+    add(root, list, h('h3', 'sv-sub', t.mapTitle),
+      add(h('ul', 'sv-list'), item(credit, [[t.license, m.license], [t.period, m.period], [t.used, m.used]], m.url, t.mapOpen)));
     if (A.sources.other && A.sources.other.length) {
       add(root, h('h3', 'sv-sub', t.otherTitle));
       const other = h('ul', 'sv-other');

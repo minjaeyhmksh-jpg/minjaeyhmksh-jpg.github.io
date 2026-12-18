@@ -2,7 +2,7 @@
 (function (A) {
   A.brand = {
     name: '골목점등',
-    title: '골목점등 · 약속이 모인 밤에만 켜지는 골목'
+    title: '골목점등 · 예약이 모인 밤에만 켜지는 골목'
   };
   if (typeof module !== 'undefined') module.exports = A.brand;
 })(globalThis.Alley = globalThis.Alley || {});

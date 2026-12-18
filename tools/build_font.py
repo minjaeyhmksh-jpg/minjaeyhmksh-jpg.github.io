@@ -1,5 +1,5 @@
 # 화면에 쓰는 글자만 골라 작은 글꼴 파일을 만든다. 어느 기기에서나 글자 모양과 줄바꿈이 같게 하려는 것이다.
-#   python tools/build_font.py <NotoSansKR-VF.ttf>
+#   python tools/build_font.py <PretendardVariable.ttf>   (Pretendard, SIL OFL 1.1: fonts/OFL.txt)
 # 결과: fonts/alley-sans.woff, fonts/chars.txt (들어 있는 글자 목록. tests/font.test.js가 빠진 글자가 없는지 본다)
 # 문구를 고쳐 새 글자가 생기면 다시 돌린다. fontTools가 필요하다.
 import io
@@ -12,7 +12,7 @@ from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
 
 ROOT = Path(__file__).resolve().parent.parent
-TEXTS = ['index.html', 'js/brand.js', 'js/copy.js', 'js/nights.js', 'js/sources.js', 'js/survey.js', 'js/suggest.js', 'js/alley.js', 'js/live.js', 'js/ui.js', 'js/main.js', 'js/report.js', 'js/charts.js']
+TEXTS = ['index.html', 'js/brand.js', 'js/copy.js', 'js/nights.js', 'js/sources.js', 'js/survey.js', 'js/suggest.js', 'js/alley.js', 'js/ui.js', 'js/main.js', 'js/report.js', 'js/charts.js', 'js/about.js', 'js/range.js', 'js/guest.js', 'js/effect.js', 'js/together.js', 'js/mapview.js', 'js/buyer.js', 'js/towns.js', 'data/map/seongsu.js']
 FAMILY = 'Alley Sans'
 
 
@@ -56,5 +56,5 @@ def main(source):
 
 if __name__ == '__main__':
     if len(sys.argv) != 2:
-        sys.exit('usage: python tools/build_font.py <NotoSansKR-VF.ttf>')
+        sys.exit('usage: python tools/build_font.py <PretendardVariable.ttf>')
     main(sys.argv[1])

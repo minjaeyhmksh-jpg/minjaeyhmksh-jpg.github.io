@@ -319,7 +319,12 @@
     wrap.addEventListener('keydown', onKey);
     wrap.addEventListener('blur', onBlur);
 
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => { if (Math.round(wrap.clientWidth) !== width) draw(); }) : null;
+    let raf = 0;
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => {
+      // 다시 그리면 높이가 바뀐다. 관찰 안에서 바로 바꾸면 브라우저가 'ResizeObserver loop' 오류를 내므로 다음 장면에서 그린다
+      if (raf || Math.round(wrap.clientWidth) === width) return;
+      raf = requestAnimationFrame(() => { raf = 0; if (wrap.isConnected && Math.round(wrap.clientWidth) !== width) draw(); });
+    }) : null;
     if (ro) ro.observe(wrap);
     draw();
 

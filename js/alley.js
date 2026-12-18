@@ -5,24 +5,7 @@
   const WALK_SPEED = 67;
   const PHASES = ['intro', 'condition', 'pledge', 'result', 'report'];
   const ROLES = ['shop', 'guest'];
-  const WANTS = ['cafe', 'dessert', 'food', 'goods', 'all'];
   const STAYERS = ['owner', 'staff'];
-  const SPOTS = Object.freeze({
-    r1: Object.freeze({ name: '이웃 식당 Y', x: 0 }),
-    r2: Object.freeze({ name: '이웃 식당 Z', x: 62 }),
-    sns: Object.freeze({ name: 'SNS', x: null })
-  });
-  // x는 골목 입구에서 잰 거리(m), crowd는 20시 30분까지 모이는 가상 손님의 약속이다
-  const DEMO = Object.freeze([
-    { id: 'A', trade: 'cafe', x: 20, side: 0, k: 4, m: 10, crowd: 9, mine: true },
-    { id: 'B', trade: 'dessert', x: 45, side: 0, k: 4, m: 10, crowd: 11, mine: false },
-    { id: 'C', trade: 'goods', x: 70, side: 0, k: 4, m: 8, crowd: 8, mine: false },
-    { id: 'D', trade: 'cafe', x: 95, side: 0, k: 4, m: 10, crowd: 12, mine: false },
-    { id: 'E', trade: 'dessert', x: 33, side: 1, k: 4, m: 10, crowd: 10, mine: false },
-    { id: 'F', trade: 'food', x: 52, side: 1, k: 4, m: 6, crowd: 3, mine: false },
-    { id: 'G', trade: 'goods', x: 81, side: 1, k: 4, m: 10, crowd: 6, mine: false },
-    { id: 'H', trade: 'cafe', x: 108, side: 1, k: 6, m: 10, crowd: 11, mine: false }
-  ].map((s) => Object.freeze(s)));
   // 가상 손님이 모이는 빠르기. 가게마다 다르게 차오르도록 지수를 다르게 둔다
   const SPEEDS = [0.8, 1.3, 0.6, 1.0, 1.5, 0.7, 1.2, 0.9];
 
@@ -40,6 +23,7 @@
     return null;
   }
   const suggest = () => lib('suggest', 'suggest.js');
+  const place = () => lib('place', 'place.js');
   const copy = () => lib('copy', 'copy.js');
   function engine() {
     if (typeof globalThis.lightAlley === 'function') return globalThis.lightAlley;
@@ -67,24 +51,46 @@
   }
 
   // ---------- 만들기와 단계 ----------
-  function create() {
+  // at: 고른 범위 {cx, cy, r}. 없으면 성수역의 처음 범위다
+  function create(at) {
+    const where = place().valid(at) ? at : place().DEFAULT;
     const state = {
-      v: 1, phase: 'intro', role: 'shop', spot: 'r1', want: 'cafe',
-      my: { trade: 'cafe', big: false, stayer: 'owner', people: 1, ticket: null, costRate: null, visitRate: suggest().DEFAULT_VISIT_RATE, mTouched: false },
-      shops: DEMO.map((s) => Object.assign({}, s)),
-      pledges: {}, result: null, payments: null
+      v: 1, place: { cx: where.cx, cy: where.cy, r: where.r }, phase: 'intro', role: 'shop',
+      my: { trade: 'cafe', big: false, stayer: 'owner', people: 1, ticket: null, costRate: null, own: false, mTouched: false },
+      shops: place().shops(where),
+      // visit: 결과를 본 손님이 나섰는지(left), 왔는지(here). 화면에서 해 보는 예시다
+      // last: 보고서에서 조건을 바꾸고 온 저녁이면 지난밤의 예약 수와 온 사람 수. 추천이 그 비율을 쓴다
+      pledges: {}, result: null, payments: null, visit: null, last: null
     };
     return syncMine(state);
   }
 
-  // 내 가게(A)의 업종, 가상 손님, 약속 조건을 제안값에 맞춘다
+  // 범위를 새로 정하면 그 범위의 가게로 새로 시작한다. 예약은 이어지지 않으므로 부르는 쪽이 먼저 묻는다
+  function setPlace(state, at) {
+    if (!valid(state) || !isOn(state.phase, ['intro', 'pledge']) || !place().valid(at) || place().same(at, state.place)) return state;
+    return Object.assign(create(at), { role: state.role, phase: state.phase });
+  }
+
+  // 16시에 추천하는 예약 수. 지난밤의 기록이 있으면 가정한 30% 대신 실제로 온 비율로 센다
+  function advised(state) {
+    const s = suggest().calc(state.my);
+    if (!s.ready || s.over) return null;
+    const n = state.last ? Math.ceil((s.needMax * state.last.promised) / state.last.came) : s.pledges;
+    return n <= M_MAX ? n : s.pledges;
+  }
+  const validLast = (l) => isObj(l) && isInt(l.promised, 1, REAL_MAX) && isInt(l.came, 1, l.promised);
+  function setLast(state, last) {
+    return valid(state) && validLast(last) ? Object.assign({}, state, { last: { promised: last.promised, came: last.came } }) : state;
+  }
+
+  // 내 가게(A)의 업종, 가상 손님, 예약 조건을 제안값에 맞춘다
   function syncMine(state) {
     const mine = mineShop(state);
     const s = suggest().calc(state.my);
     const patch = { trade: state.my.trade, crowd: 0 };
     if (s.ready && !s.over) {
       patch.crowd = Math.max(0, s.pledges - 1);
-      if (!state.my.mTouched) patch.m = s.pledges;
+      if (!state.my.mTouched) patch.m = advised(state);
     }
     return withShop(state, mine.id, patch);
   }
@@ -98,15 +104,15 @@
   // 소개에서 바로 보고서로 가면 판정하지 않는다. 가상의 밤 없이 실제 기록만 본다
   function setPhase(state, phase) {
     if (!valid(state) || !isOn(phase, PHASES) || phase === state.phase) return state;
-    if (state.phase === 'condition' && !canAdvance(state)) return phase === 'intro' ? create() : state;
+    if (state.phase === 'condition' && !canAdvance(state)) return phase === 'intro' ? create(state.place) : state;
     const judged = phase === 'result' || phase === 'report';
-    const next = Object.assign({}, state, { phase, result: null, payments: judged ? state.payments : null });
+    const next = Object.assign({}, state, { phase, result: null, payments: judged ? state.payments : null, visit: judged ? state.visit : null });
     if (judged && !(phase === 'report' && state.phase === 'intro')) next.result = judge(next);
     return next;
   }
 
   // 브라우저의 뒤로, 앞으로 가기. same: 이 기록이 지금 저녁의 것이다
-  // '처음부터' 앞의 저녁이 남긴 기록이면 판정하지 않는다: 판정 자리에는 약속 화면을, 보고서 자리에는 실제 기록만 보여 준다
+  // '처음부터' 앞의 저녁이 남긴 기록이면 판정하지 않는다: 판정 자리에는 예약 화면을, 보고서 자리에는 실제 기록만 보여 준다
   function revisit(state, entry, same) {
     if (!valid(state) || !isObj(entry) || !isOn(entry.phase, PHASES)) return state;
     let s = state;
@@ -125,19 +131,9 @@
     if (!valid(state) || !isOn(role, ROLES) || role === state.role) return state;
     if (state.phase === 'condition' && role === 'guest' && !canAdvance(state)) return state;
     const next = Object.assign({}, state, { role });
-    // 손님은 17시부터 오므로 손님이 되면 약속 단계로 간다
+    // 손님은 17시부터 오므로 손님이 되면 예약 단계로 간다
     if (role === 'guest' && isOn(state.phase, ['intro', 'condition'])) return setPhase(next, 'pledge');
     return next;
-  }
-
-  function setSpot(state, spot) {
-    if (!valid(state) || !has(SPOTS, spot) || spot === state.spot) return state;
-    return Object.assign({}, state, { spot });
-  }
-
-  function setWant(state, want) {
-    if (!valid(state) || !isOn(want, WANTS) || want === state.want) return state;
-    return Object.assign({}, state, { want });
   }
 
   // ---------- 16시 조건 ----------
@@ -147,11 +143,16 @@
     if (S.isTrade(patch.trade) && patch.trade !== my.trade) {
       next.trade = patch.trade;
       next.people = S.TRADES[patch.trade].people;
+      // 다른 업종의 금액이 남지 않게 한다
+      if (my.own) Object.assign(next, { own: false, ticket: null, costRate: null });
+    }
+    // 직접 넣기를 켜면 성수의 평균에서 시작하고, 끄면 그 평균으로 돌아간다. 소품점은 언제나 직접 넣는다
+    if (typeof patch.own === 'boolean' && patch.own !== next.own && next.trade !== 'goods') {
+      Object.assign(next, patch.own ? { own: true, ticket: S.TRADES[next.trade].ticket, costRate: S.FOOD_COST } : { own: false, ticket: null, costRate: null });
     }
     if (typeof patch.big === 'boolean') next.big = patch.big;
     if (isOn(patch.stayer, STAYERS)) next.stayer = patch.stayer;
     if (patch.people === 1 || patch.people === 2) next.people = patch.people;
-    if (S.validVisitRate(patch.visitRate)) next.visitRate = patch.visitRate;
     // 빈 칸이나 범위 밖의 값은 '아직 없음'(null)으로 둔다
     if (patch.ticket === null || typeof patch.ticket === 'number') next.ticket = S.validTicket(patch.ticket) ? patch.ticket : null;
     if (patch.costRate === null || typeof patch.costRate === 'number') next.costRate = S.validCost(patch.costRate) ? patch.costRate : null;
@@ -169,7 +170,8 @@
     if (!valid(state) || !isObj(patch) || !isOn(state.phase, ['intro', 'condition'])) return state;
     const my = readMy(state.my, patch);
     if (sameMy(my, state.my)) return state;
-    return syncMine(Object.assign(newTerms(state), { my }));
+    // 업종이나 금액이 바뀌면 지난밤과 다른 가게다
+    return syncMine(Object.assign(newTerms(state), { my, last: null }));
   }
 
   function setCondition(state, cond) {
@@ -189,14 +191,14 @@
 
   function useSuggestion(state) {
     if (!valid(state) || state.phase !== 'condition') return state;
-    const s = suggest().calc(state.my);
+    const n = advised(state);
     const mine = mineShop(state);
-    if (!s.ready || s.over || (!state.my.mTouched && mine.m === s.pledges)) return state;
-    const next = mine.m === s.pledges ? state : newTerms(state);
+    if (n === null || (!state.my.mTouched && mine.m === n)) return state;
+    const next = mine.m === n ? state : newTerms(state);
     return syncMine(Object.assign({}, next, { my: Object.assign({}, state.my, { mTouched: false }) }));
   }
 
-  // ---------- 17시 약속 ----------
+  // ---------- 17시 예약 ----------
   function pledge(state, visitorId, shopId) {
     if (shopId === null) return cancel(state, visitorId);
     if (!valid(state) || state.phase !== 'pledge' || !isVisitor(visitorId) || !shopOf(state, shopId)) return state;
@@ -221,7 +223,7 @@
 
   const crowdOf = (s) => (isInt(s.crowd, 0, CROWD_MAX) ? s.crowd : 0);
 
-  // 손님이 실제로 누른 약속 수
+  // 손님이 실제로 누른 예약 수
   function realCounts(state) {
     const out = {};
     state.shops.forEach((s) => { out[s.id] = 0; });
@@ -245,7 +247,7 @@
     return has(c, shopId) ? c[shopId] : 0;
   }
 
-  // t(0~1) 시점의 약속 수. 가상 손님은 17시부터 20시 25분까지 가게마다 다른 빠르기로 모인다
+  // t(0~1) 시점의 예약 수. 가상 손님은 17시부터 20시 25분까지 가게마다 다른 빠르기로 모인다
   function crowdAt(state, t) {
     if (!valid(state)) return {};
     const time = typeof t === 'number' && !Number.isNaN(t) ? clamp(t, 0, 1) : 1;
@@ -262,7 +264,7 @@
     return { lit: false, open: [], rounds: [], off: {} };
   }
 
-  // 약속 수(cnt)로 engine.js의 lightAlley를 돌리고 차수별 기록을 만든다
+  // 예약 수(cnt)로 engine.js의 lightAlley를 돌리고 차수별 기록을 만든다
   function judgeCounts(shops, cnt) {
     const run = engine();
     if (!run) return emptyJudgement();
@@ -293,7 +295,7 @@
     return judgeCounts(state.shops, counts(state));
   }
 
-  // 5곳 이상이 열리게 하는 가장 적은 추가 약속. 크기 t마다 이웃 조건이 맞는 가게 중 모자람이 가장 적은 t곳을 고른다
+  // 5곳 이상이 열리게 하는 가장 적은 추가 예약. 크기 t마다 이웃 조건이 맞는 가게 중 모자람이 가장 적은 t곳을 고른다
   function cheapest(shops, cnt) {
     let best = null;
     for (let t = MIN_OPEN; t <= shops.length; t += 1) {
@@ -321,10 +323,47 @@
       .map((p) => ({ id: p.id, n: p.n }));
     const after = Object.assign({}, cnt);
     adds.forEach((a) => { after[a.id] += a.n; });
-    return { total: best.total, adds, open: judgeCounts(state.shops, after).open.length };
+    const ids = judgeCounts(state.shops, after).open;
+    return { total: best.total, adds, open: ids.length, ids };
   }
 
-  // 이 손님의 약속을 이 가게로 옮겼을 때 지금보다 많이 열리면 그 수를, 아니면 0을 돌려준다
+  // ---------- 내 예약 하나가 한 일 ----------
+  // 이 손님의 예약을 빼고 같은 규칙을 돌려 견준다. 예약이 없으면 null
+  function effect(state, visitorId) {
+    const shop = valid(state) && isVisitor(visitorId) ? pledgeOf(state, visitorId) : null;
+    if (!shop) return null;
+    const pledges = Object.assign({}, state.pledges);
+    delete pledges[visitorId];
+    return { shop, from: judge(Object.assign({}, state, { pledges })).open.length, to: judge(state).open.length };
+  }
+
+  // 예약 수는 그대로 두고 내 예약만 다른 가게로 옮겼을 때 켜짐과 꺼짐이 바뀌는 밤. 같은 업종의 가게를 먼저 찾는다.
+  // 어느 가게로 옮겨도 바뀌지 않으면 null
+  function elsewhere(state, visitorId) {
+    const from = valid(state) && isVisitor(visitorId) ? shopOf(state, pledgeOf(state, visitorId)) : null;
+    if (!from) return null;
+    const lit = judge(state).lit;
+    const nights = state.shops.filter((s) => s.id !== from.id).map((s) => {
+      const next = Object.assign({}, state, { pledges: Object.assign({}, state.pledges, { [visitorId]: s.id }), payments: null, visit: null });
+      return { id: s.id, from: from.id, trade: s.trade, state: Object.assign(next, { result: judge(next) }) };
+    }).filter((x) => x.state.result.lit !== lit);
+    const found = nights.find((x) => x.trade === from.trade) || nights[0];
+    // every: 켜진 밤이 다른 어느 가게로 옮겨도 꺼지면 그 가게 수, 아니면 0
+    return found ? Object.assign(found, { every: lit && nights.length === state.shops.length - 1 ? nights.length : 0 }) : null;
+  }
+
+  // 사장님의 꺼진 밤: 내 가게에 손님 한 명이 더 예약한 밤. 같은 규칙으로 다시 확인해서 켜질 때만 돌려준다. 아니면 null
+  function oneMore(state) {
+    if (!valid(state) || state.phase !== 'result') return null;
+    if (judge(state).lit) return null;
+    const mine = mineShop(state);
+    if (crowdOf(mine) >= CROWD_MAX) return null;
+    const next = Object.assign(withShop(state, mine.id, { crowd: crowdOf(mine) + 1 }), { payments: null, visit: null });
+    const result = judge(next);
+    return result.lit ? { id: mine.id, from: mine.id, more: true, every: 0, state: Object.assign(next, { result }) } : null;
+  }
+
+  // 이 손님의 예약을 이 가게로 옮겼을 때 지금보다 많이 열리면 그 수를, 아니면 0을 돌려준다
   function helpsFrom(state, now, shopId, visitorId) {
     const from = isVisitor(visitorId) ? pledgeOf(state, visitorId) : null;
     if (from === shopId) return 0;
@@ -342,10 +381,9 @@
 
   // ---------- 손님에게 보여 줄 목록 ----------
   // 걸어서 가는 거리는 5m 단위로, 최소 5m. 분당 67m로 본다
-  function walk(x, spot) {
-    if (spot.x === null) return { distance: null, minutes: null };
-    const distance = Math.max(5, Math.round(Math.abs(x - spot.x) / 5) * 5);
-    return { distance, minutes: Math.max(1, Math.ceil(distance / WALK_SPEED)) };
+  function walk(x) {
+    const distance = Math.max(5, Math.round(x / 5) * 5);
+    return { distance, minutes: Math.max(1, Math.round(distance / WALK_SPEED)) };
   }
 
   // 받은 수(given)가 가게마다 0 이상의 정수이면 그것을, 아니면 지금 상태의 수를 쓴다
@@ -359,7 +397,7 @@
     return { cnt: out, given: true };
   }
 
-  // 약속은 찼는데 약속이 찬 가게 수(F)가 이웃 조건에 모자라는 가게와 모자라는 이웃 수(k - (F - 1))
+  // 예약은 찼는데 예약이 찬 가게 수(F)가 이웃 조건에 모자라는 가게와 모자라는 이웃 수(k - (F - 1))
   function neighborsShort(state, given) {
     if (!valid(state)) return {};
     const cnt = countsGiven(state, given).cnt;
@@ -369,28 +407,21 @@
     return out;
   }
 
+  // 가까운 가게부터. 예약 수(given)를 주면 그 순간의 수로 쓴다
   function recommend(state, visitorId, given) {
-    if (!valid(state)) return { list: [], others: [], dinner: [] };
-    const spot = has(SPOTS, state.spot) ? SPOTS[state.spot] : SPOTS.r1;
+    if (!valid(state)) return [];
     const g = countsGiven(state, given);
     const cnt = g.cnt;
     const short = neighborsShort(state, cnt);
-    const now = g.given ? 0 : judge(state).open.length;
+    const opens = g.given ? [] : judge(state).open;
+    const now = opens.length;
     const mineId = isVisitor(visitorId) ? pledgeOf(state, visitorId) : null;
-    const far = (s) => (spot.x === null ? 0 : Math.abs(s.x - spot.x));
-    const rows = state.shops.slice()
-      .sort((a, b) => far(a) - far(b) || a.x - b.x)
-      .map((s) => Object.assign({ id: s.id, label: label(s), trade: s.trade }, walk(s.x, spot), {
-        count: cnt[s.id], m: s.m, missing: Math.max(0, s.m - cnt[s.id]), short: short[s.id] || 0,
+    return state.shops.slice()
+      .sort((a, b) => a.x - b.x)
+      .map((s) => Object.assign({ id: s.id, label: label(s), trade: s.trade }, walk(s.x), {
+        count: cnt[s.id], m: s.m, missing: Math.max(0, s.m - cnt[s.id]), short: short[s.id] || 0, ready: opens.indexOf(s.id) >= 0,
         helps: g.given ? 0 : helpsFrom(state, now, s.id, visitorId), mine: mineId === s.id
       }));
-    const all = state.want === 'all';
-    const dinner = ['r1', 'r2'].map((id) => Object.assign({ id, name: SPOTS[id].name }, walk(SPOTS[id].x, spot), { here: state.spot === id }));
-    return {
-      list: rows.filter((r) => all || r.trade === state.want),
-      others: rows.filter((r) => !all && r.trade !== state.want),
-      dinner
-    };
   }
 
   // ---------- 판정 결과를 글로 ----------
@@ -426,7 +457,7 @@
     return { title: N.shopPledges.title, body: N.shopPledges.body(miss) };
   }
 
-  // 손님이 받는 알림을 만든다. 약속한 가게가 못 열면 늦게 여는 다른 곳도 함께 알린다
+  // 손님이 받는 알림을 만든다. 예약한 가게가 못 열면 늦게 여는 다른 곳도 함께 알린다
   function guestNotice(state, j, visitorId) {
     const N = copy().notice;
     const list = j.lit ? N.openList(labelsOf(state, j.open).join(', ')) : N.openNone;
@@ -446,16 +477,24 @@
   }
 
   // ---------- 다음 날 보고서 ----------
-  // 다녀간 손님의 기본값은 조건 화면에서 고른 방문율(기본 30%)과 같다.
+  // 다녀간 손님의 기본값은 제안에 쓴 방문율(30%)과 같다.
   // 제안값이 '필요한 결제 수 / 방문율'의 올림이라 제안값대로 열면 기본값이 인건비 밑으로 내려가지 않는다.
   // 소수 오차를 피하려고 방문율을 백분율 정수로 바꿔 계산한다
+  function arrived(state, id) {
+    const n = count(state, id);
+    const mine = mineShop(state).id === id;
+    if (mine && state.payments !== null && state.payments !== undefined) return Math.min(state.payments, n);
+    // 가정한 사람들에, 화면에서 왔다고 누른 나를 더한다
+    const me = state.visit && state.visit.id === id && state.visit.step === 'here' ? 1 : 0;
+    return Math.min(n, Math.round((n * suggest().VISIT_PCT) / 100) + me);
+  }
+
   function money(state, open, n) {
     const s = suggest().calc(state.my);
     const none = { payments: null, rate: null, sales: null, afterCost: null, wage: null, profit: null };
     if (!s.ready) return none;
     if (!open) return { payments: 0, rate: 0, sales: 0, afterCost: 0, wage: 0, profit: 0 };
-    const pct = Math.round(s.visitRate * 100);
-    const payments = state.payments === null || state.payments === undefined ? Math.round((n * pct) / 100) : Math.min(state.payments, n);
+    const payments = arrived(state, mineShop(state).id);
     const afterCost = payments * s.left;
     return {
       payments, rate: n > 0 ? Math.round((payments * 100) / n) : 0,
@@ -486,8 +525,19 @@
     return n === state.payments ? state : Object.assign({}, state, { payments: n });
   }
 
+  // 예약한 가게가 문을 열었을 때만 나서고(left), 나선 뒤에만 온다(here)
+  function setVisit(state, visitorId, step) {
+    if (!valid(state) || !state.result) return state;
+    const id = pledgeOf(state, visitorId);
+    if (!id || state.result.open.indexOf(id) < 0) return state;
+    const was = state.visit ? state.visit.step : null;
+    if (!((step === 'left' && !was) || (step === 'here' && was === 'left'))) return state;
+    // 왔다고 누르면 손으로 바꾼 손님 수 대신 나를 더한 수를 다시 보인다
+    return Object.assign({}, state, { visit: { id, step }, payments: step === 'here' ? null : state.payments });
+  }
+
   // ---------- 다른 휴대폰과 나누기 ----------
-  // 손님 id에서 되돌릴 수 없는 짧은 표(FNV-1a 32비트, 36진수). 휴대폰은 이 표로 가게가 자기 약속을 가졌는지 안다
+  // 손님 id에서 되돌릴 수 없는 짧은 표(FNV-1a 32비트, 36진수). 휴대폰은 이 표로 가게가 자기 예약을 가졌는지 안다
   function tag(visitorId) {
     if (!isVisitor(visitorId)) return '';
     let h = 0x811c9dc5;
@@ -498,7 +548,7 @@
     return h.toString(36);
   }
 
-  // 손님 id는 보내지 않고 가게별 약속 수와 약속마다 짧은 표(mark)만 보낸다.
+  // 손님 id는 보내지 않고 가게별 예약 수와 예약마다 짧은 표(mark)만 보낸다.
   // judged는 판정을 했는지다(실제 밤만 보는 보고서는 false). ev는 저녁 번호(가게 화면이 '처음부터'를 누를 때마다 바뀐다)
   function pack(state, ev) {
     if (!valid(state)) return null;
@@ -506,7 +556,7 @@
     const mark = {};
     Object.keys(state.pledges).forEach((v) => { if (isVisitor(v)) mark[tag(v)] = state.pledges[v]; });
     const out = {
-      v: 1, phase: state.phase, judged: state.result !== null && state.result !== undefined,
+      v: 1, place: { cx: state.place.cx, cy: state.place.cy, r: state.place.r }, phase: state.phase, judged: state.result !== null && state.result !== undefined,
       my: Object.assign({}, state.my), payments: state.payments,
       shops: state.shops.map((s) => ({ id: s.id, trade: s.trade, k: s.k, m: s.m, crowd: s.crowd, real: real[s.id] })),
       mark
@@ -515,7 +565,7 @@
     return out;
   }
 
-  // 표 묶음은 가게 id만 값으로 갖고, 가게마다 그 가게의 약속 수를 넘지 않는다
+  // 표 묶음은 가게 id만 값으로 갖고, 가게마다 그 가게의 예약 수를 넘지 않는다
   function validMark(mark, shops) {
     if (!isObj(mark)) return false;
     const keys = Object.keys(mark);
@@ -532,15 +582,21 @@
   function validMy(my) {
     const S = suggest();
     return isObj(my) && S.isTrade(my.trade) && typeof my.big === 'boolean' && isOn(my.stayer, STAYERS) &&
-      (my.people === 1 || my.people === 2) && typeof my.mTouched === 'boolean' &&
-      (!has(my, 'visitRate') || S.validVisitRate(my.visitRate)) &&
+      (my.people === 1 || my.people === 2) && typeof my.mTouched === 'boolean' && (my.own === undefined || typeof my.own === 'boolean') &&
       (my.ticket === null || S.validTicket(my.ticket)) && (my.costRate === null || S.validCost(my.costRate));
   }
 
-  // 가게 목록은 시연 가게 8곳과 순서, 업종이 같아야 하고 숫자는 한도 안이어야 한다
-  function validShops(list, my, withReal) {
-    if (!Array.isArray(list) || list.length !== DEMO.length) return false;
-    return DEMO.every((d, i) => {
+  // 범위가 없는 옛 상태는 처음 범위로 읽는다. 있는데 틀리면 null
+  function placeOf(raw) {
+    if (!has(raw, 'place')) return place().DEFAULT;
+    return place().valid(raw.place) ? raw.place : null;
+  }
+
+  // 가게 목록은 그 범위의 가상 가게와 순서, 업종이 같아야 하고 숫자는 한도 안이어야 한다
+  function validShops(list, my, withReal, at) {
+    const base = at ? place().shops(at) : [];
+    if (!at || !Array.isArray(list) || list.length !== base.length) return false;
+    return base.every((d, i) => {
       const s = list[i];
       return isObj(s) && s.id === d.id && s.trade === (d.mine ? my.trade : d.trade) &&
         isInt(s.k, K_MIN, K_MAX) && isInt(s.m, M_MIN, M_MAX) && isInt(s.crowd, 0, CROWD_MAX) &&
@@ -548,31 +604,32 @@
     });
   }
 
-  const MY_KEYS = ['trade', 'big', 'stayer', 'people', 'ticket', 'costRate', 'visitRate', 'mTouched'];
+  const MY_KEYS = ['trade', 'big', 'stayer', 'people', 'ticket', 'costRate', 'mTouched'];
   const pick = (o, keys) => keys.reduce((out, k) => Object.assign(out, { [k]: o[k] }), {});
 
   // 검사를 마친 값으로 새 상태를 만든다. 결제 수가 틀리면 null.
   // 판정 없이 들어간 보고서(소개에서 바로 온 경우, result가 null)는 그대로 둔다
   function build(src) {
-    // 방문율이 없던 저장본도 읽되, 이미 걸었던 조건·약속은 다시 계산해 바꾸지 않는다.
-    const my = pick(src.my, MY_KEYS);
-    if (!has(src.my, 'visitRate')) my.visitRate = suggest().DEFAULT_VISIT_RATE;
-    const state = Object.assign(create(), {
-      phase: src.phase, role: src.role, spot: src.spot, want: src.want, my, pledges: src.pledges,
-      shops: DEMO.map((d, i) => Object.assign({}, d, pick(src.shops[i], ['trade', 'k', 'm', 'crowd'])))
+    const at = placeOf(src);
+    const state = Object.assign(create(at), {
+      phase: src.phase, role: src.role, my: Object.assign(pick(src.my, MY_KEYS), { own: src.my.own === true }), pledges: src.pledges,
+      shops: place().shops(at).map((d, i) => Object.assign({}, d, pick(src.shops[i], ['trade', 'k', 'm', 'crowd'])))
     });
     const payments = src.payments === undefined ? null : src.payments;
     if (payments !== null && !isInt(payments, 0, count(state, mineShop(state).id))) return null;
     state.payments = payments;
     const unjudged = state.phase === 'report' && src.result === null;
+    const visit = isObj(src.visit) ? src.visit : null;
     state.result = isOn(state.phase, ['result', 'report']) && !unjudged ? judge(state) : null;
+    if (visit && isOn(visit.step, ['left', 'here']) && state.result && state.result.open.indexOf(visit.id) >= 0) state.visit = { id: visit.id, step: visit.step };
+    if (validLast(src.last)) state.last = { promised: src.last.promised, came: src.last.came };
     return state;
   }
 
-  // 받은 약속 수는 이름 없는 약속('가게:번호')으로 되살린다. 받는 쪽은 손님이다.
+  // 받은 예약 수는 이름 없는 예약('가게:번호')으로 되살린다. 받는 쪽은 손님이다.
   // judged가 false인 보고서는 판정 없이 되살린다. 판정 단계(result)는 언제나 판정한 것이다
   function unpack(obj) {
-    if (!isObj(obj) || obj.v !== 1 || !isOn(obj.phase, PHASES) || !validMy(obj.my) || !validShops(obj.shops, obj.my, true)) return null;
+    if (!isObj(obj) || obj.v !== 1 || !isOn(obj.phase, PHASES) || !validMy(obj.my) || !validShops(obj.shops, obj.my, true, placeOf(obj))) return null;
     if (has(obj, 'judged') && typeof obj.judged !== 'boolean') return null;
     if (obj.judged === false && obj.phase === 'result') return null;
     if (has(obj, 'ev') && !(Number.isSafeInteger(obj.ev) && obj.ev >= 0)) return null;
@@ -580,11 +637,11 @@
     const pledges = {};
     obj.shops.forEach((s) => { for (let i = 0; i < s.real; i += 1) pledges[s.id + ':' + i] = s.id; });
     const result = obj.judged === false ? null : undefined;
-    return build(Object.assign({}, obj, { role: 'guest', spot: 'r1', want: 'cafe', pledges, result }));
+    return build(Object.assign({}, obj, { role: 'guest', pledges, result }));
   }
 
   // 휴대폰(손님)이 볼 단계. 가게 화면이 판정 전(처음, 16시 조건)이거나 판정 없는 보고서에 있으면
-  // 손님은 약속 화면에서 판정을 기다린다. 판정한 저녁만 결과와 보고서로 보여 준다
+  // 손님은 예약 화면에서 판정을 기다린다. 판정한 저녁만 결과와 보고서로 보여 준다
   function forGuest(state) {
     if (!valid(state)) return state;
     const waiting = isOn(state.phase, ['intro', 'condition']) || (state.phase === 'report' && !state.result);
@@ -593,9 +650,9 @@
 
   // 저장해 둔 상태 전체(sessionStorage 등)를 검사해서 되살린다. 손님 id도 그대로 둔다
   function restore(raw) {
-    if (!isObj(raw) || raw.v !== 1 || !isOn(raw.phase, PHASES) || !isOn(raw.role, ROLES) || !has(SPOTS, raw.spot) ||
-      !isOn(raw.want, WANTS) || !validMy(raw.my) || !validShops(raw.shops, raw.my, false) || !isObj(raw.pledges)) return null;
-    const ids = DEMO.map((d) => d.id);
+    if (!isObj(raw) || raw.v !== 1 || !isOn(raw.phase, PHASES) || !isOn(raw.role, ROLES) ||
+      !validMy(raw.my) || !validShops(raw.shops, raw.my, false, placeOf(raw)) || !isObj(raw.pledges)) return null;
+    const ids = raw.shops.map((d) => d.id);
     const keys = Object.keys(raw.pledges);
     const fine = keys.every((v) => (isVisitor(v) || /^[A-Z]:\d{1,3}$/.test(v)) && ids.indexOf(raw.pledges[v]) >= 0);
     if (!fine) return null;
@@ -604,7 +661,7 @@
     return build(Object.assign({}, raw, { pledges }));
   }
 
-  // 되살린 이름 없는 약속 하나를 이 손님의 약속으로 바꾼다 (수는 그대로)
+  // 되살린 이름 없는 예약 하나를 이 손님의 예약으로 바꾼다 (수는 그대로)
   function adopt(state, visitorId, shopId) {
     if (!valid(state) || !isVisitor(visitorId) || has(state.pledges, visitorId)) return state;
     const key = Object.keys(state.pledges).find((v) => v.indexOf(':') > 0 && state.pledges[v] === shopId);
@@ -616,10 +673,10 @@
   }
 
   A.alley = {
-    MIN_OPEN, K_MIN, K_MAX, M_MIN, M_MAX, CROWD_MAX, PHASES, ROLES, WANTS, SPOTS, DEMO,
-    create, label, shopOf, setPhase, revisit, setRole, setSpot, setWant, setMy, setCondition, useSuggestion, canAdvance,
-    pledge, cancel, addCrowd, count, counts, crowdAt, judge, closest, helps, neighborsShort, recommend,
-    shortReason, longReason, notice, night, setPayments, pack, unpack, restore, adopt, forGuest, isVisitor, tag
+    MIN_OPEN, K_MIN, K_MAX, M_MIN, M_MAX, CROWD_MAX, PHASES, ROLES,
+    create, setPlace, label, shopOf, setPhase, revisit, setRole, setMy, setCondition, advised, setLast, useSuggestion, canAdvance,
+    pledge, cancel, addCrowd, count, counts, crowdAt, judge, closest, effect, elsewhere, oneMore, helps, neighborsShort, recommend,
+    shortReason, longReason, notice, night, setPayments, arrived, setVisit, pack, unpack, restore, adopt, forGuest, isVisitor, tag
   };
   if (typeof module !== 'undefined') module.exports = A.alley;
 })(globalThis.Alley = globalThis.Alley || {});

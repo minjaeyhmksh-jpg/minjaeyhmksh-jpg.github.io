@@ -388,7 +388,7 @@ test('SVG: path 하나, role img, 이름표, 칸과 같은 모양', () => {
   assert.match(s, /aria-label="우리 가게 QR &quot;골목&quot; &lt;A&amp;B&gt;"/);
   assert.match(s, /shape-rendering="crispEdges"/);
   assert.match(s, new RegExp('viewBox="0 0 ' + (m.length + 8) + ' ' + (m.length + 8) + '"'));
-  assert.match(s, /fill="#131D38"/);
+  assert.match(s, /fill="#1D1D1F"/);
   assert.match(s, /fill="#FFFFFF"/);
   // path를 다시 칸으로 풀어 행렬과 대조한다
   const d = s.match(/ d="([^"]*)"/)[1];

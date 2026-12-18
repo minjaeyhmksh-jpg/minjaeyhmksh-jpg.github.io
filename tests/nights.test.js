@@ -140,10 +140,10 @@ test('표의 숫자는 그래프와 비율에 쓴 숫자와 같다', () => {
 test('보고서가 쓰는 문구가 copy.js에 모두 있다', () => {
   const R = copy.report, X = copy.reportMore;
   const texts = ['title', 'tonight', 'opened', 'until', 'untilValue', 'untilNone', 'pledges', 'openedNone', 'visits', 'visitsNote',
-    'sales', 'afterCost', 'afterCostGoods', 'wage', 'profitNote', 'realTitle', 'realSo', 'indexTitle', 'indexPop', 'indexPay',
-    'popTitle', 'popUnit', 'popNote', 'payTitle', 'payUnit', 'payNote', 'hiddenMark', 'evening', 'night', 'average', 'rain', 'dry',
+    'sales', 'afterCost', 'afterCostGoods', 'wage', 'profitNote', 'realTitle', 'realTitlePlain', 'realSo', 'indexTitle', 'indexPop', 'indexPay',
+    'popUnit', 'popNote', 'payTitle', 'payUnit', 'payNote', 'hiddenMark', 'evening', 'night', 'average', 'rain', 'dry',
     'table', 'tableTime', 'tablePop', 'tablePay', 'payTableTitle', 'otherRatio', 'again'];
-  const fns = ['openedValue', 'pledgesValue', 'mineOpen', 'mineClosed', 'visitsValue', 'rate', 'rateValue', 'plus', 'minus', 'realBody', 'realRange',
+  const fns = ['openedValue', 'pledgesValue', 'mineOpen', 'mineClosed', 'popTitle', 'visitsValue', 'rate', 'rateValue', 'plus', 'minus', 'realBody', 'realRange',
     'indexMax', 'hidden', 'crowd', 'nightLabel', 'collected'];
   for (const k of texts) assert.equal(typeof R[k], 'string', 'report.' + k);
   for (const k of fns) assert.equal(typeof R[k], 'function', 'report.' + k);
@@ -152,7 +152,7 @@ test('보고서가 쓰는 문구가 copy.js에 모두 있다', () => {
   for (const k of ['virtual', 'real']) assert.equal(typeof copy.tag[k], 'string');
   // 제안서의 예: 다녀간 손님 3명, 방문율 30%, 22시 이후 매출 42,672원
   assert.equal(R.visitsValue(3), '3명');
-  assert.equal(R.rate(10), '방문율 (약속 10건 중)');
+  assert.equal(R.rate(10), '온 비율 (예약 10건 중)');
   assert.equal(R.rateValue(30), '30%');
   assert.equal(copy.won(42672), '42,672원');
   assert.equal(X.clock(0), '17시');

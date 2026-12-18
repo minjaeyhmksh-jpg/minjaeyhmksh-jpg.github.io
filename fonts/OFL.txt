@@ -1,11 +1,13 @@
-alley-sans.woff is a cut-down version of Noto Sans KR (only the characters this page uses, weights 400 to 700),
-made with tools/build_font.py and renamed to "Alley Sans".
+alley-sans.woff is a cut-down version of Pretendard (only the characters this page uses, weights 400 to 700),
+made with tools/build_font.py and renamed to "Alley Sans". Pretendard is licensed under the SIL Open Font
+License 1.1. Its copyright notice and licence follow.
 
-Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
+Copyright (c) 2021, Kil Hyung-jin (https://github.com/orioncactus/pretendard),
+with Reserved Font Name Pretendard.
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
-https://openfontlicense.org
+https://scripts.sil.org/OFL
 
 
 -----------------------------------------------------------

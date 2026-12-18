@@ -44,7 +44,8 @@ test('카페 2명: 5인 미만 사장, 5인 이상 직원', () => {
   const a = calc({ people: 2 });
   assert.deepEqual([a.wageMax, a.needMin, a.needMax, a.pledges], [32100, 5, 5, 17]);
   const b = calc({ people: 2, big: true, stayer: 'staff' });
-  assert.deepEqual([b.wageMin, b.wageMax, b.needMin, b.needMax, b.pledges, b.required, b.over], [48150, 64200, 7, 9, null, 30, true]);
+  assert.deepEqual([b.wageMin, b.wageMax, b.needMin, b.needMax, b.required, b.pledges], [48150, 64200, 7, 9, 30, null]);
+  assert.equal(b.over, true);
 });
 
 test('가산은 5인 이상 가게의 직원에게만 붙는다', () => {
@@ -86,7 +87,7 @@ test('소품점이 아닌 업종은 입력한 금액과 원가를 쓰지 않는�
   }
 });
 
-test('한도를 넘는 조건은 필요한 약속과 예상 부족액을 보여 주되 추천하지 않는다', () => {
+test('한도를 넘는 조건은 필요한 예약과 예상 부족액을 보여 주되 추천하지 않는다', () => {
   const over = calc({ trade: 'goods', ticket: 3000, costRate: 0.5 });
   assert.equal(over.pledges, null);
   assert.equal(over.required, 40);
@@ -97,41 +98,15 @@ test('한도를 넘는 조건은 필요한 약속과 예상 부족액을 보여 
   assert.equal(calc({ trade: 'goods', ticket: 5000, costRate: 0.6 }).required, 30);
 });
 
-test('50%를 직접 고른 경우에만 낮은 약속 수를 쓰며 30% 비교값도 남긴다', () => {
-  const r = calc({ big: true, stayer: 'staff', visitRate: 0.5 });
-  assert.equal(r.pledgesAt30, 17);
-  assert.equal(r.pledges, 10);
+test('오는 비율은 인건비와 상관없이 30%이고, 20%와 50%일 때를 나란히 보여 준다', () => {
+  assert.deepEqual(calc({}).compare, [{ pct: 20, pledges: 15 }, { pct: 30, pledges: 10 }, { pct: 50, pledges: 6 }]);
+  const r = calc({ big: true, stayer: 'staff' });
+  assert.equal(r.visitRate, 0.3);
+  assert.deepEqual(r.compare.map((x) => x.pledges), [25, 17, 10]);
+  assert.deepEqual(calc({ trade: 'goods' }).compare, []);
 });
 
-test('선택한 방문율은 근로조건과 무관하며 기본은 모두 30%다', () => {
-  assert.deepEqual(S.VISIT_RATES, [0.2, 0.3, 0.5]);
-  assert.ok(Object.isFrozen(S.VISIT_RATES));
-  for (const [visitRate, ownerPledges, staffRequired] of [[0.2, 15, 25], [0.3, 10, 17], [0.5, 6, 10]]) {
-    const owner = calc({ visitRate });
-    const staff = calc({ visitRate, big: true, stayer: 'staff' });
-    assert.equal(owner.visitRate, visitRate);
-    assert.equal(staff.visitRate, visitRate);
-    assert.equal(owner.pledges, ownerPledges);
-    assert.equal(staff.required, staffRequired);
-    assert.equal(staff.pledges, staffRequired > S.MAX_PLEDGES ? null : staffRequired);
-    assert.equal(staff.over, staffRequired > S.MAX_PLEDGES);
-  }
-  for (const bad of [undefined, null, '0.5', 0, 0.4, 1, NaN, Infinity]) {
-    assert.equal(S.validVisitRate(bad), false);
-    assert.equal(calc({ visitRate: bad, big: true, stayer: 'staff' }).visitRate, 0.3);
-  }
-});
-
-test('20%와 높은 인건비의 필요한 약속은 20건으로 잘라 제안하지 않는다', () => {
-  const one = calc({ visitRate: 0.2, big: true, stayer: 'staff' });
-  assert.deepEqual([one.required, one.pledges, one.over, one.shortfall], [25, null, true, 1428]);
-  const two = calc({ visitRate: 0.2, big: true, stayer: 'staff', people: 2 });
-  assert.deepEqual([two.required, two.pledges, two.over, two.shortfall], [45, null, true, 33528]);
-  // 선택을 바꾸면 같은 비용으로 다시 계산한다. 50%에서도 필요한 18건을 그대로 쓴다.
-  assert.equal(calc({ visitRate: 0.5, big: true, stayer: 'staff', people: 2 }).pledges, 18);
-});
-
-test('약속 수는 정수 계산과 같고 20건이 넘으면 제안을 멈춘다', () => {
+test('예약 수는 정수 계산과 같고 20건이 넘으면 제안을 멈춘다', () => {
   const tickets = [1000, 1234, 5000, 9999, 14224, 33333, 62976, 100000, 999999];
   const costs = [0, 0.1, 0.25, 0.3, 0.407, 0.5, 0.7, 0.9, 0.95];
   for (const trade of Object.keys(S.TRADES)) {
@@ -183,4 +158,17 @@ test('입력을 바꾸지 않고 업종 표는 바꿀 수 없다', () => {
   const r = S.calc(input);
   assert.equal(r.ready, true);
   assert.ok(Object.isFrozen(S.TRADES) && Object.isFrozen(S.TRADES.cafe));
+});
+
+test('두 사람이 남아 한도를 넘으면 한 사람일 때의 예약 수를 알려 준다', () => {
+  const { calc, alone, TRADES } = globalThis.Alley.suggest;
+  const two = { trade: 'cafe', big: true, stayer: 'staff', people: 2 };
+  assert.deepEqual([calc(two).over, calc(two).required], [true, 30]);
+  assert.equal(alone(two), calc({ ...two, people: 1 }).pledges);
+  assert.equal(alone({ ...two, people: 1 }), null);
+  // 공공 통계로 계산하는 업종에는 막다른 길이 없다
+  for (const trade of Object.keys(TRADES)) for (const big of [true, false]) for (const stayer of ['owner', 'staff']) {
+    const my = { trade, big, stayer, people: 2 };
+    if (calc(my).over) assert.ok(alone(my) >= 1, JSON.stringify(my));
+  }
 });

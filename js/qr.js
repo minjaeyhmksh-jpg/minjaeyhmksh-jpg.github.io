@@ -248,7 +248,7 @@
     var o = opts || {};
     var grid = matrix(text, o.level === undefined ? 'M' : o.level);
     var margin = Number.isFinite(o.margin) ? Math.max(0, Math.floor(o.margin)) : 4;
-    var dark = o.dark || '#131D38', light = o.light || '#FFFFFF';
+    var dark = o.dark || '#1D1D1F', light = o.light || '#FFFFFF';
     var full = grid.length + margin * 2, d = '';
     grid.forEach(function (row, r) {
       for (var c = 0; c < row.length;) {

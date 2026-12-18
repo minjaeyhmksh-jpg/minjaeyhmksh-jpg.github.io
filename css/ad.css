@@ -1,0 +1,26 @@
+/* ad: 예시 광고 (FACTS_ADD A18). 돈을 낸 가게의 줄을 목록에서 조금 더 크게 보여 준다. 순서는 그대로다.
+   색은 tokens.css의 것만 쓴다. 칩은 칠하지 않고 잉크 글과 1px 선뿐이다 */
+.row.is-ad { gap: 4px; padding-top: var(--s-4); padding-bottom: var(--s-4); background: var(--surface-2); }
+/* 그림만 8px 크게. 글이 시작하는 자리는 다른 줄과 같다 (28 + 12 = 36 + 4) */
+.row.is-ad .row-icon:has(.fx),
+.row.is-ad .row-icon .fx { width: calc(var(--row-pic, 28px) + 8px); height: calc(var(--row-pic, 28px) + 8px); }
+.ad-offer { font-size: var(--fs-14); line-height: 1.45; color: var(--text); text-wrap: pretty; word-break: keep-all; }
+.ad-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  margin-right: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--text-2);
+  border-radius: var(--r-full);
+  font-size: var(--fs-12);
+  font-weight: var(--w-label);
+  line-height: 1;
+  color: var(--text);
+  letter-spacing: 0;
+  white-space: nowrap;
+  vertical-align: 1px;
+}
+.ad-note { font-size: var(--fs-12); line-height: 1.45; color: var(--text-2); text-wrap: pretty; word-break: keep-all; }
+.ad-offer[hidden], .ad-note[hidden] { display: none; }
+.ad-owner { margin-top: var(--s-4); color: var(--text-2); word-break: keep-all; }

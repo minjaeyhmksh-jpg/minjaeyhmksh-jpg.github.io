@@ -65,10 +65,11 @@ test('머리에 서비스 이름이 다른 모양으로 들어가 있지 않다'
   assert.equal(count, 5);
 });
 
-test('theme-color는 밤 색(--night-0)이다', () => {
+// 머리줄은 이제 종이 바탕(--paper)이다. 브라우저의 위 줄도 같은 색이어야 이어져 보인다
+test('theme-color는 머리줄의 종이 색(--paper)이다', () => {
   const tokens = fs.readFileSync(path.join(root, 'css', 'tokens.css'), 'utf8');
-  const night = tokens.match(/--night-0:\s*(#[0-9A-Fa-f]{6})/)[1];
-  assert.equal(meta('theme-color').toLowerCase(), night.toLowerCase());
+  const paper = tokens.match(/--paper:\s*(#[0-9A-Fa-f]{6})/)[1];
+  assert.equal(meta('theme-color').toLowerCase(), paper.toLowerCase());
 });
 
 test('아이콘 파일이 모두 있다', () => {
@@ -83,19 +84,24 @@ test('아이콘 파일이 모두 있다', () => {
   assert.equal(ico.readUInt16LE(2), 1, 'ico 형식');
 });
 
-test('앱 자리에는 글 없는 빈 틀이 먼저 그려진다 (머리줄과 꺼진 전구 다섯, 그림 자리, 흰 패널)', () => {
+test('앱 자리에는 빈 틀과 기다리는 글 두 줄만 먼저 그려진다 (머리줄과 표지, 그림 자리, 흰 패널)', () => {
   const start = html.indexOf('<div id="app"');
   assert.ok(start > 0, 'id="app"이 있다');
   // 빈 틀 안에는 div가 없으므로 첫 </div>가 앱 자리의 끝이다
   const shell = html.slice(start, html.indexOf('</div>', start) + 6);
   assert.match(shell, /class="app"/);
   assert.match(shell, /<header class="top"/, '머리줄');
-  assert.equal((shell.match(/class="bulb"/g) || []).length, 5, '꺼진 전구 다섯');
-  assert.doesNotMatch(shell, /is-lit/, '전구는 모두 꺼져 있다');
+  // 표지는 전구 다섯이 아니라 ㄱ자 골목과 등 하나다 (DESIGN_SPEC 1). 등은 언제나 불빛색이라 켜고 끄는 표시가 없다
+  assert.equal((shell.match(/class="mark"/g) || []).length, 1, '표지 하나');
+  assert.equal((shell.match(/class="mark-lamp"/g) || []).length, 1, '등 하나');
+  assert.doesNotMatch(shell, /class="bulb"/, '옛 전구 다섯은 없다');
   assert.match(shell, /<section class="stage"/, '그림 자리');
   assert.match(shell, /<main class="panel"/, '흰 패널');
-  const text = shell.replace(/<[^>]*>/g, '').trim();
-  assert.equal(text, '', '틀에는 글이 없다');
+  const text = shell.replace(/<[^>]*>/g, '\n').split('\n').map((x) => x.trim()).filter(Boolean);
+  assert.deepEqual(text, copy.page.boot, '틀의 글은 기다리는 글 두 줄뿐이다');
+  // 빠른 인터넷에서 글이 번쩍이지 않게 0.5초 뒤에만 나타난다
+  const css = fs.readFileSync(path.join(root, 'css', 'app.css'), 'utf8');
+  assert.match(css, /animation: boot-in 200ms ease-out 500ms both/);
   assert.doesNotMatch(shell, /<script/i);
 });
 
@@ -116,4 +122,27 @@ test('noscript 한 줄은 copy.js의 문구다', () => {
   const m = html.match(/<noscript>\s*<p[^>]*>([^<]*)<\/p>\s*<\/noscript>/);
   assert.ok(m, '<noscript>가 있다');
   assert.equal(decode(m[1]), copy.page.noscript);
+});
+
+test('글꼴 미리 받기는 http와 https에서만 한다 (파일로 열면 콘솔 오류가 나지 않게)', () => {
+  // 고정된 preload 줄은 없다. 머리의 작은 스크립트가 주소를 보고 넣는다
+  assert.equal(links('preload').length, 0);
+  const m = head.match(/<script>\s*\/\/ 글꼴을 미리 받는다[\s\S]*?<\/script>/);
+  assert.ok(m, '글꼴 미리 받기 스크립트');
+  const code = m[0].replace(/<\/?script>/g, '');
+  for (const [protocol, want] of [['https:', 1], ['http:', 1], ['file:', 0]]) {
+    const added = [];
+    const fake = { createElement: () => ({}), head: { appendChild: (el) => added.push(el) } };
+    new Function('location', 'document', code)({ protocol }, fake);
+    assert.equal(added.length, want, protocol);
+    if (want) {
+      assert.deepEqual(added[0], { rel: 'preload', as: 'font', type: 'font/woff', crossOrigin: 'anonymous', href: 'fonts/alley-sans.woff?v=' + added[0].href.split('?v=')[1] });
+      assert.match(fs.readFileSync(path.join(root, 'css', 'tokens.css'), 'utf8'), new RegExp(added[0].href.replace(/[.?]/g, '\\$&')));
+    }
+  }
+});
+
+test('파일로 열었을 때 휴대폰이 여는 공개 주소는 og:url과 같다', () => {
+  const cfg = require('../js/room-config.js');
+  assert.equal(cfg.publicBase, meta('og:url'));
 });

@@ -1,28 +1,39 @@
-// 상태 저장소와 연결. 상태는 A.alley의 함수로만 바꾸고, 바뀔 때마다 패널(A.ui)과 그림(A.scene)을 맞춘다.
+// 상태 저장소와 연결. 상태는 A.alley의 함수로만 바꾸고, 바뀔 때마다 패널(A.ui)과 지도(A.mapview)를 맞춘다.
 // 브라우저 뒤로 가기, 새로 고침(sessionStorage), 여러 휴대폰이 함께 쓰는 골목(A.room)도 여기서 묶는다.
 (function (A) {
-  const presenting = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('present') === '1';
-  const KEY = presenting ? 'night-alley:present:v1' : 'night-alley:v1';
+  const KEY = 'night-alley:v1';
   const ARRIVE_MS = 2600;
-  const INTRO_MS = 1300;
+  const PUBLISH_MS = 400;
   const PLAY_LIMIT_MS = 15000;
   const PENDING_MS = 8000;
+  // 이만큼 기다려도 방이 이어지지 않으면 혼자 할 수 있게 한다
+  const LATE_MS = 3000;
+  // 위치를 이만큼 기다려도 모르면 성수역에서 시작한다
+  const LOCATE_MS = 5000;
+  // 허락을 묻는 창이 떠 있는 동안은 LOCATE_MS가 흐르지 않는다. 답이 아예 없을 때만 이만큼 기다리고 성수역으로 간다
+  const ASK_MS = 30000;
+  // 한 방에서 받는 휴대폰 예약의 한도. 넘으면 새 사람의 예약은 받지 않아 방 전체가 멈추지 않는다
+  const WISH_MAX = 300;
 
   let state = null;
   let ctl = null;
-  const view = { visitor: '', introMode: 'promise', clock: '', play: null, card: null, counts: null, room: { mode: 'solo' }, live: null, visit: '' };
+  const view = { visitor: '', owner: false, together: false, step: 50, why: '', locating: false, strayed: false, ask: null, other: null, clock: '', play: null, card: null, counts: null, word: '',
+    room: { mode: 'solo' } };
   let reduced = false;
-  let introTouched = false;
-  let introTimer = 0;
   let arrival = null;
   let play = null;
-  let sent = {};
   let host = null;
   let roomCode = null;
+  let pubTimer = 0;
+  let pubAgain = false;
   let conn = null;
   let guestRoom = null;
   let pendTimer = 0;
-  // 가게 화면: 저녁 번호('처음부터'마다 바뀐다)와 휴대폰마다 마지막으로 바란 약속(판정 중에 온 것도 다음 약속 단계에 넣는다)
+  let lateTimer = 0;
+  let asking = null;
+  // 발표 키로 큰 QR을 불렀다. 방이 이어지면 연다
+  let bigQr = false;
+  // 가게 화면: 저녁 번호('처음부터'마다 바뀐다)와 휴대폰마다 마지막으로 바란 예약(판정 중에 온 것도 다음 예약 단계에 넣는다)
   let evening = 0;
   let wishes = {};
 
@@ -39,9 +50,8 @@
     const s = store();
     if (!s) return;
     try {
-      const data = guestRoom ? { state: null, visitor: view.visitor, room: null,
-        check: guestRoom.ready ? { code: guestRoom.code, ev: guestRoom.ev, id: state.pledges[view.visitor], step: view.visit } : guestRoom.check }
-        : { state, visitor: view.visitor, room: roomCode, ev: evening, wishes, live: !!view.live, visit: view.visit };
+      const data = guestRoom ? { state: null, visitor: view.visitor, room: null }
+        : { state, visitor: view.visitor, owner: view.owner, together: view.together, step: view.step, room: roomCode, ev: evening, wishes, review: view.review || null };
       s.setItem(KEY, JSON.stringify(data));
     } catch (e) { /* 저장이 막혀 있어도 화면은 그대로 쓴다 */ }
   }
@@ -57,12 +67,20 @@
     try {
       const s = A.alley.restore(raw);
       // 예전 버전에서 저장한 입력 누락·한도 초과 결과를 판정으로 다시 보여 주지 않는다.
-      if (s && !A.alley.canAdvance(s) && s.phase !== 'condition') {
-        if (raw.my && raw.my.visitRate === undefined) return A.alley.setPhase(A.alley.setRole(s, 'shop'), 'condition');
-        return null;
-      }
-      return s;
+      if (s && !A.alley.canAdvance(s) && s.phase !== 'condition') return null;
+      return s && s.phase === 'intro' ? A.alley.setRole(A.alley.setPhase(s, 'pledge'), 'guest') : s;
     } catch (e) { return null; }
+  }
+
+  // QR을 다시 찍으면 새 탭이 열린다. 같은 방에서는 같은 손님으로 이어져 한 사람이 두 명으로 세이지 않는다
+  function roomVisitor(code) {
+    const key = KEY + ':guest';
+    try {
+      const old = JSON.parse(window.localStorage.getItem(key) || 'null');
+      if (old && old.room === code && A.alley.isVisitor(old.visitor)) return old.visitor;
+      window.localStorage.setItem(key, JSON.stringify({ room: code, visitor: view.visitor }));
+    } catch (e) { /* 저장이 막혀 있으면 이 탭에서만 같은 손님이다 */ }
+    return view.visitor;
   }
 
   function newVisitor() {
@@ -72,105 +90,34 @@
     return 'v' + a[0].toString(36) + a[1].toString(36);
   }
 
-  // ---------- 그림 ----------
-  function mountScene(hostEl) {
-    if (!A.scene || typeof A.scene.mount !== 'function') return null;
-    try { return A.scene.mount(hostEl, { onShop }); } catch (e) { return null; }
+  // ---------- 지도 ----------
+  function mountMap(hostEl) {
+    if (!A.mapview || !A.map || typeof A.mapview.mount !== 'function') return null;
+    try { return A.mapview.mount(hostEl, { onShop, onCenter: (x, y) => act.center(x, y), onRadius: (m) => act.edge(m), onStray() { view.strayed = true; render(); } }); } catch (e) { return null; }
   }
-  function sc(name, ...args) {
-    if (!ctl || typeof ctl[name] !== 'function') return undefined;
-    try { return ctl[name](...args); } catch (e) { return undefined; }
-  }
-  // 같은 값을 다시 보내지 않는다. 그림이 애니메이션을 처음부터 다시 하지 않게
-  function send(name, arg) {
-    const k = JSON.stringify(arg);
-    if (sent[name] === k) return;
-    sent[name] = k;
-    sc(name, arg);
-  }
-  // 수를 보낼 때 이웃이 모자란 가게도 함께 알린다. 17시 약속에서만, 그 밖에는 빈 묶음
-  function sendCounts(c, animate) {
-    send('setShort', state && state.phase === 'pledge' ? A.alley.neighborsShort(state, c) : {});
-    const k = JSON.stringify(c);
-    if (sent.setCounts === k) return;
-    sent.setCounts = k;
-    sc('setCounts', c, { animate });
-  }
-  // 패널의 숫자만 다시 그린다 (A.ui.tick이 있을 때만)
+  // 손님이 모이는 동안 패널의 숫자만 다시 그린다
   function tick() {
-    if (!A.ui || typeof A.ui.tick !== 'function') return;
-    try { A.ui.tick(state, view); } catch (e) { /* 다음 update가 맞춘다 */ }
+    try { A.ui.tick(shown(), view); } catch (e) { /* 다음 update가 맞춘다 */ }
   }
-  // '내 가게'는 가게 역할에서만 표시한다. 손님으로 보면 어느 가게도 내 가게가 아니다.
-  // 가상의 밤 없이 실제 밤만 보는 보고서에도 내 가게는 없다
-  const ownsShop = () => state.role === 'shop' && !(view.room && view.room.mode === 'guest') && !(state.phase === 'report' && !state.result);
-  const sceneShops = () => state.shops.map((s) => ({ id: s.id, trade: s.trade, label: A.alley.label(s), k: s.k, m: s.m, mine: ownsShop() && !!s.mine }));
-  const mineId = () => (state.shops.find((s) => s.mine) || {}).id || null;
+  // '내 가게'는 사장님 화면에서만 표시한다. 손님으로 보면 어느 가게도 내 가게가 아니다
+  const ownsShop = () => state.role === 'shop' && view.room.mode !== 'guest';
+  // 범위는 혼자 하는 손님의 예약 화면에서만 바꾼다
+  const canPlace = () => !guestRoom && state.phase === 'pledge' && state.role === 'guest' && !view.owner && !view.together;
+  // 화면과 지도에 보일 밤: 보통은 지금 밤, '다른 가게에 예약했다면'을 보는 동안에는 그 밤
+  const shown = () => (view.other ? view.other.state : state);
 
-  // 그림 위 알약 아래부터 가게를 그리게 한다
-  function syncInset() {
-    if (ctl && A.ui && typeof A.ui.inset === 'function') send('setInset', A.ui.inset());
-  }
-
-  function syncScene() {
+  function syncMap() {
+    // 손님이 찾는 말: 지도가 A.search.matches()로 맞지 않는 가게를 흐리게 한다
+    if (A.search && typeof A.search.sync === 'function') A.search.sync(shown(), view);
     if (!ctl) return;
-    const p = state.phase;
-    const guest = state.role === 'guest';
-    const spot = A.alley.SPOTS[state.spot];
-    if (p !== 'result' && p !== 'report') syncInset();
-    // '지금 여기'는 손님이 고르는 동안(17시 약속)에만 보인다
-    const waiting = view.room.mode === 'guest' && (!view.room.ready || view.room.early || view.room.status === 'gone');
-    const here = p === 'pledge' && guest && !waiting && spot && Number.isFinite(spot.x) ? spot.x : null;
-    if (p === 'result' || p === 'report') {
-      send('setHere', null);
-      // 내 가게 표시는 판정 장면이 도는 동안에도 역할을 따라 바로 옮긴다 (다시 그리지 않는다)
-      send('setMine', ownsShop() ? mineId() : null);
-      // 판정 장면이 도는 동안에는 그림을 다시 짓지 않는다
-      if (play) return;
-      syncInset();
-      send('setShops', sceneShops());
-      // 판정 뒤의 수도 늘 지금 상태에서 보낸다. 새로 고침, 뒤로 가기, 시간표로 바로 온 보고서에서도 맞게
-      sendCounts(A.alley.counts(state), false);
-      // 실제 밤만 보러 온 보고서: 판정하지 않은 평소의 밤을 둔다
-      if (!state.result) {
-        send('setFocus', null);
-        send('setMode', 'usual');
-      }
-      return;
-    }
-    send('setShops', sceneShops());
-    send('setMine', ownsShop() ? mineId() : null);
-    // 한 명의 약속으로 켜질 가게들을 즉시 보여 주되, 판정 전까지 약속 변경은 계속 받는다.
-    if (view.live && p === 'pledge') {
-      const preview = A.alley.judge(state);
-      if (preview.lit) {
-        sendCounts(A.alley.counts(state), false);
-        send('setHere', null);
-        send('setFocus', null);
-        send('showFinal', preview);
-        delete sent.setMode;
-        return;
-      }
-    }
-    delete sent.showFinal;
-    // 방의 휴대폰이 기다리는 동안에는 가게 화면의 수가 아직 없다. 수 없이 꺼진 전구 줄만 둔다
-    send('setMode', p === 'intro' ? view.introMode : p === 'condition' || waiting ? 'prepare' : 'pledge');
-    if (p === 'pledge' && !waiting) sendCounts(view.counts || A.alley.counts(state), !arrival);
-    let focus = null;
-    if (view.card) focus = view.card;
-    else if (p === 'condition' || (p === 'pledge' && !guest)) focus = mineId();
-    else if (p === 'pledge') focus = state.pledges[view.visitor] || null;
-    send('setFocus', focus);
-    send('setHere', here);
-  }
-
-  function finalScene(j) {
-    send('setShops', sceneShops());
-    send('setMine', ownsShop() ? mineId() : null);
-    send('setHere', null);
-    sendCounts(A.alley.counts(state), false);
-    sc('showFinal', j);
-    sent = {};
+    const room = view.room;
+    view.owns = ownsShop();
+    view.reduced = reduced;
+    view.waiting = room.mode === 'guest' && (!room.ready || room.early || room.status === 'gone');
+    // 방에 들어왔지만 어느 범위인지 아직 모르는 휴대폰
+    view.unknown = room.mode === 'guest' && !room.ready;
+    view.inset = A.ui.inset();
+    try { ctl.sync(shown(), view); } catch (e) { /* 지도가 없어도 목록으로 할 수 있다 */ console.error(e); }
   }
 
   function onShop(id) {
@@ -179,13 +126,14 @@
     const back = active && active !== document.body ? active : null;
     view.card = id;
     A.ui.openCard(id, back);
-    syncScene();
+    syncMap();
+    if (A.fx && A.fx.sync) A.fx.sync(shown(), view);
   }
   function closeCard(restore) {
     if (!view.card) return;
     view.card = null;
     A.ui.closeCard(restore);
-    syncScene();
+    syncMap();
   }
 
   // ---------- 17시부터 20시 25분까지 손님이 모인다 ----------
@@ -211,14 +159,14 @@
         const next = A.alley.crowdAt(state, me.t);
         if (JSON.stringify(next) !== JSON.stringify(view.counts)) {
           view.counts = next;
-          sendCounts(next, false);
+          syncMap();
           tick();
         }
         me.raf = window.requestAnimationFrame(step);
       } else {
         arrival = null;
         view.counts = null;
-        syncScene();
+        syncMap();
         tick();
       }
     };
@@ -236,18 +184,12 @@
   function startPlay(animate) {
     stopPlay();
     const j = state.result || A.alley.judge(state);
-    if (!ctl || !animate) { finalScene(j); return; }
-    // 판정 직전의 그림에서 시작한다
-    send('setShops', sceneShops());
-    send('setMine', ownsShop() ? mineId() : null);
-    send('setHere', null);
-    send('setMode', 'pledge');
-    sendCounts(A.alley.counts(state), false);
+    if (!ctl || !animate) return;
     const ac = new AbortController();
     const me = { ac, safety: 0, done: null, opened: false };
     play = me;
     view.play = reduced ? null : { shown: 0 };
-    // 셔터가 오르기 시작하면(어두운 밤이면 마지막 전구가 꺼지기 시작하면) 패널은 결과로 간다. 그림은 끝까지 돈다
+    // 가게가 켜지기 시작하면 패널은 결과로 간다. 지도는 끝까지 켠다
     const open = () => {
       if (play !== me || me.opened) return;
       me.opened = true;
@@ -261,8 +203,8 @@
       window.clearTimeout(me.safety);
       open();
       play = null;
-      sent = {};
-      syncScene();
+      ctl.stop();
+      syncMap();
     };
     me.done = done;
     me.safety = window.setTimeout(() => { ac.abort(); done(); }, PLAY_LIMIT_MS);
@@ -281,14 +223,13 @@
     } catch (e) { p = null; }
     Promise.resolve(p).then(done, done);
   }
-  // 판정 장면을 멈추면 그림이 다시 지금 상태를 따르도록 보낸 기록을 지운다
   function stopPlay() {
     if (play) {
       window.clearTimeout(play.safety);
       const was = play;
       play = null;
       was.ac.abort();
-      sent = {};
+      ctl.stop();
     }
     view.play = null;
   }
@@ -299,70 +240,49 @@
     me.done();
   }
 
-  // ---------- 처음 화면의 그림: 평소 밤에서 약속이 모인 밤으로 ----------
-  function startIntroAuto() {
-    window.clearTimeout(introTimer);
-    if (reduced) { view.introMode = 'promise'; return; }
-    view.introMode = 'usual';
-    introTimer = window.setTimeout(() => {
-      if (introTouched) return;
-      view.introMode = 'promise';
-      if (state.phase === 'intro') render();
-    }, INTRO_MS);
-  }
-
   // ---------- 단계 ----------
-  function enter(from, to, initial) {
+  // still: 이미 본 결과로 돌아온 것이라 확인 장면을 다시 틀지 않는다
+  function enter(from, to, initial, still) {
     if (to !== 'pledge') stopArrival();
     if (to !== 'result') stopPlay();
+    if (to !== 'pledge') bigQr = false;
     closeCard(false);
+    view.ask = null;
+    view.other = null;
+    view.strayed = false;
+    if (to === 'condition') view.together = false;
     if (to === 'condition') view.clock = '16:00';
     if (to === 'pledge') {
       view.clock = clock(1);
-      if (!initial && !view.live && (from === 'intro' || from === 'condition')) startArrival();
+      if (!initial && from === 'condition') startArrival();
     }
     if (to === 'result') {
       view.clock = '20:30';
-      startPlay(!initial);
+      startPlay(!initial && !still);
     }
-    if (to === 'report') {
-      view.clock = '20:30';
-      // 처음 화면에서 실제 밤만 보러 오면 판정이 없다. 그림은 syncScene이 평소의 밤으로 둔다
-      if (state.result) finalScene(state.result);
-    }
+    if (to === 'report') view.clock = '20:30';
   }
 
   // 실제 밤만 보는 보고서(판정 없음)는 기록에도 그렇게 남긴다. 뒤로 가기로 돌아와도 판정하지 않는다
   const realOnly = (s) => s.phase === 'report' && !s.result;
-  const hist = () => ({ phase: state.phase, role: state.role, real: realOnly(state), ev: evening, live: !!view.live });
-
-  // 약속 화면의 그림은 느린 휴대폰에서 그리는 데 오래 걸린다. 새 화면을 먼저 보여 주고 다음 장면에서 그림을 그린다
-  let sceneRaf = 0;
-  function sceneLater() {
-    window.cancelAnimationFrame(sceneRaf);
-    sceneRaf = window.requestAnimationFrame(() => {
-      sceneRaf = window.requestAnimationFrame(() => { sceneRaf = 0; syncScene(); });
-    });
-  }
+  const hist = () => ({ phase: state.phase, role: state.role, real: realOnly(state), ev: evening, owner: view.owner, together: view.together });
 
   function render(o) {
     const opt = o || {};
-    if (state.phase === 'pledge' && state.role === 'shop') ensureHost();
-    // 손님이 모이는 동안 새 약속도 그 시점의 수에 더해 보인다
+    if (state.phase === 'pledge' && (state.role === 'shop' || view.together)) ensureHost();
+    // 손님이 모이는 동안 새 예약도 그 시점의 수에 더해 보인다
     if (arrival) view.counts = A.alley.crowdAt(state, arrival.t);
     if (view.room.mode === 'host') view.room.phones = Object.keys(state.pledges).filter((v) => v !== view.visitor).length;
-    if (view.live) {
-      const counts = A.alley.counts(state);
-      const preview = A.alley.judge(state);
-      view.live.receipt = '카페 A ' + counts.A + '/10건 · ' + (preview.lit
-        ? preview.open.length + '곳 점등 예상' : '약속 한 건이 더 필요해요');
-      if (preview.lit && view.card) closeCard(false);
-    }
-    const fresh = A.ui.update(state, view);
-    if (opt.sceneLater) sceneLater();
-    else syncScene();
+    view.canPlace = canPlace();
+    // 후기의 답은 그 저녁, 그 가게에 온 것에만 붙는다 (FACTS_RULES A12). 새 저녁이면 nextEvening()이 지운다
+    const rv = view.review;
+    view.reviewed = rv && rv.ev === evening && state.visit && state.visit.step === 'here' && state.visit.id === rv.id ? rv.a : '';
+    const fresh = A.ui.update(shown(), view);
+    syncMap();
+    if (A.fx && A.fx.sync) A.fx.sync(shown(), view);
     if (fresh && opt.focus) A.ui.focusTitle();
     else if (fresh && opt.roleChanged) A.ui.announceTitle();
+    if (bigQr && view.room.mode === 'host' && view.room.status === 'open') { bigQr = false; A.ui.openBoard(); }
   }
 
   // 새 상태를 받아들이고 화면, 그림, 저장, 기록, 방송을 맞춘다
@@ -376,17 +296,16 @@
     if (replaced) {
       evening = nextEvening();
       wishes = {};
-      sent = {};
     }
-    // 가게 화면이 약속 단계로 돌아오면 그사이 휴대폰이 바란 약속을 넣는다
+    // 가게 화면이 예약 단계로 돌아오면 그사이 휴대폰이 바란 예약을 넣는다
     if (host && next.phase === 'pledge' && prev.phase !== 'pledge') next = applyWishes(next);
-    if (next.phase !== 'pledge' || next.role !== 'shop') view.live = null;
-    if (!next.result || next.pledges[view.visitor] !== prev.pledges[view.visitor]) view.visit = '';
     state = next;
+    if (!guestRoom && (next.phase === 'condition' || (next.phase === 'pledge' && next.role === 'shop'))) view.owner = true;
     const moved = prev.phase !== next.phase;
-    if (moved) enter(prev.phase, next.phase, false);
-    else if (opt.newEvening && next.phase === 'result') startPlay(true);
-    else if (opt.newEvening && next.phase === 'report' && next.result) finalScene(next.result);
+    if (moved) {
+      view.why = '';
+      enter(prev.phase, next.phase, false, !!opt.quiet);
+    }
     save();
     if (!opt.quiet && !guestRoom) {
       try {
@@ -394,14 +313,17 @@
         else window.history.replaceState(hist(), '');
       } catch (e) { /* 기록을 못 남겨도 계속한다 */ }
     }
-    render({ focus: moved, roleChanged: prev.role !== next.role, sceneLater: !!arrival && moved && next.phase === 'pledge' });
-    if (replaced) A.ui.announce('새 시연을 시작했어요. 이전 약속은 옮기지 않았어요.');
+    render({ focus: moved, roleChanged: prev.role !== next.role });
+    if (replaced) A.ui.announce('새 시연을 시작했어요. 이전 예약은 옮기지 않았어요.');
     publish();
     return true;
   }
 
   function go(phase) {
-    if (guestRoom || !state || phase === state.phase) return;
+    if (guestRoom || !state) return;
+    if (phase === state.phase) { back(); return; }
+    // 첫 화면의 시간표에서 16시로 가면 사장님이 되어 새 저녁을 연다
+    if (phase === 'condition' && canPlace()) { act.owner(); return; }
     let s = state;
     // 16시 조건은 가게의 화면이다
     if (phase === 'condition') s = A.alley.setRole(s, 'shop');
@@ -411,43 +333,119 @@
 
   function onPop(e) {
     const h = e.state;
-    if (!h || !h.phase || guestRoom) return;
-    view.live = h.live && h.ev === evening && h.phase === 'pledge' ? liveView(state) : null;
-    commit(A.alley.revisit(state, h, h.ev === evening), { quiet: true });
+    if (!h || !h.phase || h.phase === 'intro' || guestRoom) return;
+    // 다른 가게에 예약한 밤에서 뒤로 가면 내 밤으로 돌아온다
+    if (view.other) {
+      try { window.history.pushState(hist(), ''); } catch (err) { /* 그대로 둔다 */ }
+      back();
+      return;
+    }
+    view.together = h.together === true;
+    view.owner = h.owner === true;
+    if (!commit(A.alley.revisit(state, h, h.ev === evening), { quiet: true })) render({ focus: true });
+  }
+  function back() {
+    if (!view.other) return;
+    view.other = null;
+    render({ focus: true });
+  }
+
+  // ---------- 범위 ----------
+  const bounds = () => A.place.bounds(A.maps && A.maps.seongsu);
+  const held = () => Object.keys(state.pledges).length > 0;
+  // 예약이 있으면 바꾸기 전에 먼저 묻는다(view.ask). why는 왜 이 자리인지 한 줄
+  function setPlace(cx, cy, r, why) {
+    if (!canPlace()) return;
+    const at = A.place.make(cx, cy, r, bounds());
+    view.why = why || '';
+    view.ask = null;
+    if (A.place.same(at, state.place)) render();
+    else if (held()) { view.ask = at; render(); } else move(at);
+  }
+  // 새 범위는 새 저녁이다. 지난 범위의 예약은 남기지 않는다
+  function move(at) {
+    if (held()) evening = nextEvening();
+    wishes = {};
+    view.ask = null;
+    view.strayed = false;
+    closeCard(false);
+    commit(A.alley.setPlace(state, at));
+  }
+  function atStation(why) {
+    setPlace(A.place.DEFAULT.cx, A.place.DEFAULT.cy, state.place.r, why);
+    if (view.ask) return;
+    view.strayed = false;
+    if (ctl) ctl.recenter();
+    render();
+  }
+  function stopAsking() {
+    if (!asking) return;
+    window.clearTimeout(asking.timer);
+    asking = null;
+    view.locating = false;
+  }
+  // 위치는 단추를 누른 때에만 묻는다. 읽자마자 100m 칸으로 줄인 자리만 남기고, 정확한 값은 어디에도 두지 않는다
+  function locate() {
+    if (asking || !canPlace()) return;
+    const c = A.copy.place;
+    const geo = window.navigator && window.navigator.geolocation;
+    if (!geo) { atStation(c.refused); return; }
+    const me = { timer: 0 };
+    asking = me;
+    view.locating = true;
+    const end = (then) => { if (asking === me) { stopAsking(); then(); } };
+    me.timer = window.setTimeout(() => end(() => atStation(c.late)), ASK_MS);
+    geo.getCurrentPosition((pos) => end(() => {
+      const at = A.place.locate(pos.coords.latitude, pos.coords.longitude, bounds());
+      if (A.way && A.way.me) A.way.me(at);
+      if (at) setPlace(at.x, at.y, state.place.r, c.found); else atStation(c.outside);
+    }), (e) => end(() => atStation(e && e.code === 3 ? c.late : c.refused)), { timeout: LOCATE_MS, maximumAge: 60000 });
+    if (asking) render();
   }
 
   function pledgeTo(id) {
     if (guestRoom) {
-      // 가게 화면과 이어져 있고 약속 단계일 때만 약속한다. 그 밖에는 아무것도 바뀌지 않는다
+      // 가게 화면과 이어져 있고 예약 단계일 때만 예약한다. 그 밖에는 아무것도 바뀌지 않는다
       if (!canPledge()) return;
       guestRoom.pending = { s: id || null, at: Date.now() };
       view.room.missed = false;
       watchPending();
-      try { conn.pledge(id || null, guestRoom.ev); } catch (e) { /* 다음 상태에서 가게의 약속을 따른다 */ }
+      try { conn.pledge(id || null, guestRoom.ev); } catch (e) { /* 다음 상태에서 가게의 예약을 따른다 */ }
     }
+    // 카드에서 예약하면 카드를 닫아 다음 단추(결과 보기)가 보이게 한다
+    if (id) closeCard(true);
+    view.ask = null;
+    view.why = '';
+    view.sample = '';
     const s = id ? A.alley.pledge(state, view.visitor, id) : A.alley.cancel(state, view.visitor);
-    if (commit(s) && id) A.ui.announce(A.alley.label(A.alley.shopOf(state, id)) + ' ' + A.copy.guest.going);
+    // 읽어 주는 말: 카페 A에 예약했어요 (FACTS_RULES A9의 정해진 말)
+    if (commit(s) && id) A.ui.announce(A.copy.guest.promised(A.alley.label(A.alley.shopOf(state, id))));
   }
 
-  function restart() {
+  // 새 저녁: 성수역의 처음 범위, 손님의 예약 화면
+  const newNight = () => A.alley.setRole(A.alley.create(), 'guest');
+  function restart(stay) {
     if (guestRoom) { leaveRoom(); return; }
-    stopArrival();
-    stopPlay();
-    closeCard(false);
     forget();
-    const prevKey = A.ui.screenKey();
-    view.live = null;
-    view.visit = '';
-    state = A.alley.create();
-    // 같은 방에서 새 저녁을 연다. 코드와 QR, 이어진 휴대폰은 그대로이고 지난 저녁의 약속은 없다
+    stopAsking();
+    view.owner = false;
+    view.together = stay === true;
+    view.why = '';
+    view.sample = '';
+    // 처음부터(발표의 1 키 포함)는 찾는 말과 후기의 답도 지운다
+    view.word = '';
+    view.review = null;
+    // 새 저녁은 예약금 없음(기본)과 '안 온 것으로 해 보기'의 처음에서 시작한다 (FACTS_ADD A16)
+    if (A.noshow && A.noshow.reset) A.noshow.reset();
+    state = newNight();
+    enter(null, state.phase, true);
+    // 같은 방에서 새 저녁을 연다. 코드와 QR, 이어진 휴대폰은 그대로이고 지난 저녁의 예약은 없다
     evening = nextEvening();
     wishes = {};
-    introTouched = false;
-    startIntroAuto();
-    sent = {};
     try { window.history.pushState(hist(), ''); } catch (e) { /* 그대로 둔다 */ }
-    render({ focus: true });
-    if (prevKey === 'intro') A.ui.focusTitle();
+    render();
+    A.ui.focusTitle();
+    if (ctl) ctl.recenter();
     save();
     publish();
   }
@@ -464,11 +462,14 @@
     if (host || guestRoom || !roomOk()) return;
     try {
       roomCode = roomCode || A.room.newCode();
-      const link = A.room.link(roomCode, 'r1');
+      const link = A.room.link(roomCode);
       view.room = { mode: 'host', code: roomCode, link, svg: qrSvg(link), people: 0, status: 'connecting' };
       host = A.room.host(roomCode, {
-        onPledge(v, shopId) {
+        onPledge(v, shopId, ev) {
           if (v === view.visitor) return;
+          // 새 저녁을 막 연 사이에 닿은 지난 저녁의 예약은 받지 않는다
+          if (Number.isSafeInteger(ev) && ev !== evening) return;
+          if (!(v in wishes) && Object.keys(wishes).length >= WISH_MAX) return;
           wishes[v] = shopId || null;
           if (state.phase === 'pledge') { if (!commit(applyWishes(state))) save(); } else save();
         },
@@ -479,9 +480,11 @@
         onStatus(st) {
           if (view.room.mode !== 'host' || view.room.status === st) return;
           view.room.status = st;
+          watchLate();
           render();
         }
       });
+      watchLate();
     } catch (e) {
       host = null;
       view.room = { mode: 'solo' };
@@ -490,20 +493,40 @@
     save();
     publish();
   }
+  // 이어지지 않은 채 LATE_MS가 지나면 그렇다고 알린다. 잇기는 계속하고, 이어지면 QR이 다시 나온다
+  function watchLate() {
+    window.clearTimeout(lateTimer);
+    if (view.room.status === 'open') { view.room.late = false; return; }
+    if (view.room.late) return;
+    lateTimer = window.setTimeout(() => {
+      if (view.room.mode !== 'host' || view.room.status === 'open') return;
+      view.room.late = true;
+      render();
+    }, LATE_MS);
+  }
   function publish() {
     if (!host) return;
-    // room.js는 실제 전송만 묶는다. 옛 저녁의 약속을 거절하도록 검증 기준은 즉시 갱신한다.
+    if (pubTimer) { pubAgain = true; return; }
     try { host.publish(A.alley.pack(state, evening)); } catch (e) { /* 다음 변화 때 다시 보낸다 */ }
+    pubTimer = window.setTimeout(() => {
+      pubTimer = 0;
+      if (pubAgain) { pubAgain = false; publish(); }
+    }, PUBLISH_MS);
   }
   // 탭을 닫거나 떠날 때 휴대폰에 바로 알린다. 방 코드는 남겨 다시 열 때(새로 고침 포함) 같은 방을 연다
   function closeHost() {
     if (host) { try { host.close(); } catch (e) { /* 이미 닫혔다 */ } }
     host = null;
+    window.clearTimeout(pubTimer);
+    pubTimer = 0;
+    pubAgain = false;
   }
   function nextEvening() {
+    view.sample = '';
+    view.review = null;
     return Math.max(evening + 1, Math.floor(Date.now() / 1000));
   }
-  // 휴대폰이 바란 약속을 지금 상태에 넣는다 (약속 단계에서만 바뀐다)
+  // 휴대폰이 바란 예약을 지금 상태에 넣는다 (예약 단계에서만 바뀐다)
   function applyWishes(s) {
     let out = s;
     Object.keys(wishes).forEach((v) => {
@@ -512,20 +535,19 @@
     return out;
   }
 
-  function joinRoom(parsed, check) {
+  function joinRoom(parsed) {
     // ready: 이어진 뒤 가게 화면의 상태를 받았는지, early: 가게 화면이 아직 처음이나 16시 조건에 있는지
-    guestRoom = { code: parsed.code, ev: null, ready: false, early: false, pending: null, check };
+    guestRoom = { code: parsed.code, ev: null, ready: false, early: false, pending: null };
+    view.visitor = roomVisitor(parsed.code);
     view.room = { mode: 'guest', status: 'connecting', ready: false, early: false };
-    let s = A.alley.setRole(A.alley.create(), 'guest');
-    if (parsed.spot) s = A.alley.setSpot(s, parsed.spot);
-    state = s;
+    state = newNight();
     try {
       conn = A.room.join(parsed.code, view.visitor, {
         onState: fromHost,
         onStatus(st) {
           if (!guestRoom) return;
           view.room.status = st;
-          // 다시 이어지면 막 누른 약속이 가게에 닿을 시간을 새로 준다
+          // 다시 이어지면 막 누른 예약이 가게에 닿을 시간을 새로 준다
           if (st === 'open' && guestRoom.pending) { guestRoom.pending.at = Date.now(); watchPending(); }
           render();
         }
@@ -545,26 +567,23 @@
       if (guestRoom && guestRoom.pending && guestRoom.last && view.room.status === 'open') fromHost(guestRoom.last);
     }, PENDING_MS + 100);
   }
-  // 가게 화면이 보낸 상태를 받는다. 이 손님의 약속은 가게가 가진 것(표 mark)을 따른다.
-  // 막 누른 약속은 가게에 닿을 때까지(최대 PENDING_MS) 먼저 보여 주고, 닿지 않으면 가게의 것으로 돌아간다
+  // 가게 화면이 보낸 상태를 받는다. 이 손님의 예약은 가게가 가진 것(표 mark)을 따른다.
+  // 막 누른 예약은 가게에 닿을 때까지(최대 PENDING_MS) 먼저 보여 주고, 닿지 않으면 가게의 것으로 돌아간다
   function fromHost(packed) {
     if (!guestRoom) return;
     let s = A.alley.unpack(packed);
     if (!s) return;
     guestRoom.last = packed;
     const ev = Number.isSafeInteger(packed.ev) ? packed.ev : null;
-    // 새 저녁: 지난 저녁의 약속은 잊는다
-    const newEvening = ev !== guestRoom.ev;
-    if (newEvening) { guestRoom.pending = null; view.room.missed = false; view.visit = ''; }
+    // 새 저녁: 지난 저녁의 예약은 잊는다
+    if (ev !== guestRoom.ev) { guestRoom.pending = null; view.room.missed = false; }
     guestRoom.ev = ev;
     guestRoom.ready = true;
     guestRoom.early = packed.phase === 'intro' || packed.phase === 'condition' || (packed.phase === 'report' && packed.judged === false);
     view.room.ready = true;
     view.room.early = guestRoom.early;
-    // 가게 화면이 판정 전이거나 판정 없는 보고서에 있으면 약속 화면에서 기다린다
+    // 가게 화면이 판정 전이거나 판정 없는 보고서에 있으면 예약 화면에서 기다린다
     s = A.alley.forGuest(s);
-    s = A.alley.setSpot(s, state.spot);
-    s = A.alley.setWant(s, state.want);
     const marks = packed.mark && typeof packed.mark === 'object' ? packed.mark : {};
     const me = A.alley.tag(view.visitor);
     const truth = me && Object.prototype.hasOwnProperty.call(marks, me) ? marks[me] : null;
@@ -572,7 +591,7 @@
     const p = guestRoom.pending;
     if (p && p.s === truth) guestRoom.pending = null;
     else if (p && s.phase === 'pledge' && Date.now() - p.at > PENDING_MS) {
-      // 닿지 않은 약속은 가게의 것으로 돌아간다. 왜 바뀌었는지 한 줄로 알린다
+      // 닿지 않은 예약은 가게의 것으로 돌아간다. 왜 바뀌었는지 한 줄로 알린다
       guestRoom.pending = null;
       guestRoom.lostWish = p.s;
       view.room.missed = true;
@@ -584,15 +603,7 @@
     } else if (conn && typeof conn.align === 'function') {
       try { conn.align(truth, ev); } catch (e) { /* 다음 상태에서 다시 맞춘다 */ }
     }
-    const check = guestRoom.check;
-    guestRoom.check = null;
-    if (!commit(s, { quiet: true, newEvening })) render();
-    if (check && check.code === guestRoom.code && check.ev === ev && check.id === truth &&
-        truth && s.result && s.result.open.includes(truth) && ['departed', 'arrived'].includes(check.step)) {
-      view.visit = check.step;
-      render();
-      save();
-    }
+    if (!commit(s, { quiet: true })) render();
   }
   function leaveRoom() {
     if (conn) { try { conn.close(); } catch (e) { /* 이미 닫혔다 */ } }
@@ -603,120 +614,158 @@
     restart();
   }
 
-  // 주최 화면에서 더하는 시연용 한 건은 가상 손님에만 포함한다.
-  function liveView(s) {
-    return { demoCount: A.alley.shopOf(s, 'A').crowd > A.alley.DEMO[0].crowd ? 1 : 0 };
-  }
-  function freshEvening() {
-    closeCard(false);
-    stopPlay();
-    stopArrival();
-    evening = nextEvening();
-    wishes = {};
-    sent = {};
-    view.visit = '';
-    view.live = null;
-    view.clock = clock(1);
-    return A.alley.setPhase(A.alley.create(), 'pledge');
-  }
-  function live(reset) {
-    if (guestRoom) return;
-    const next = freshEvening();
-    view.live = liveView(next);
-    if (reset && host && view.room.status !== 'open') {
-      closeHost();
-      view.room = { mode: 'solo' };
-    }
-    commit(next, { push: !reset });
-    if (reset) A.ui.announce('같은 골목에서 새 시연을 시작했어요.');
-  }
-  function liveDemo() {
-    if (!view.live || view.live.demoCount || guestRoom) return;
-    view.live.demoCount = 1;
-    commit(A.alley.addCrowd(state, 'A', 1));
-  }
-  // 체험 상태는 이 화면에서만 쓴다. 방문이나 결제로 전송·집계하지 않는다.
-  function visit(step) {
-    const id = state.pledges[view.visitor];
-    if (state.phase !== 'result' || state.role !== 'guest' || !state.result || !state.result.open.includes(id)) return;
-    if (view.visit !== (step === 'departed' ? '' : 'departed')) return;
-    view.visit = step;
-    render();
-    save();
-  }
-  function present(e) {
-    if (!presenting || guestRoom || e.defaultPrevented || e.repeat || e.isComposing ||
-        e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || !/^[1-5]$/.test(e.key)) return;
-    if (e.target && e.target.closest && e.target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),dialog')) return;
-    if (document.querySelector && document.querySelector('dialog[open]')) return;
-    e.preventDefault();
-    if (e.key === '1') return restart();
-    if (e.key === '4') {
-      if (!view.live) live(false);
-      if (view.room.mode !== 'host') return;
-      A.ui.toggleQR();
-      return;
-    }
-    if (e.key === '5') {
-      if (state.phase === 'condition' && !A.alley.canAdvance(state)) restart();
-      go('report');
-      A.ui.scrollToReal();
-      return;
-    }
-    let next = A.alley.setRole(freshEvening(), 'guest');
-    if (e.key === '3') next = A.alley.pledge(next, view.visitor, 'A');
-    // 연속으로 2/3을 눌러도 이전 결과가 그림에 남지 않는다.
-    commit(A.alley.setPhase(next, 'result'), { push: true, newEvening: true });
-  }
-
   // ---------- 패널이 부르는 일 ----------
   const act = {
-    live: () => live(false),
-    liveDemo,
-    liveRetry: () => live(true),
-    liveBack: restart,
-    liveJudge: () => go('result'),
-    expandQR: () => A.ui.toggleQR(),
-    closeQR: () => A.ui.closeQR(),
-    depart: () => visit('departed'),
-    checkIn: () => visit('arrived'),
-    start: () => go('condition'),
-    nights() { go('report'); A.ui.scrollToReal(); },
+    // 범위: 내 위치, 성수역, 지도에서 누른 자리, 크기
+    here: locate,
+    station(name) {
+      stopAsking();
+      const st = name && A.place.stations(A.maps && A.maps.seongsu).find((s) => s.name === name);
+      if (!st || (st.x === A.place.DEFAULT.cx && st.y === A.place.DEFAULT.cy)) { atStation(''); return; }
+      setPlace(st.x, st.y, state.place.r, A.copy.place.atStation(st.name));
+      if (!view.ask && ctl) ctl.recenter();
+    },
+    stations: () => A.place.stations(A.maps && A.maps.seongsu).map((s) => s.name),
+    // 공원이나 강을 누르면 가까운 길로 옮기고 그렇다고 말한다
+    center(x, y) {
+      const at = A.place.make(x, y, state.place.r, bounds());
+      setPlace(x, y, state.place.r, Math.hypot(at.cx - x, at.cy - y) > A.place.OFF_ROAD / 2 ? A.copy.place.moved : A.copy.place.again);
+    },
+    bigger: () => setPlace(state.place.cx, state.place.cy, A.place.bigger(state.place.r, view.step, bounds())),
+    smaller: () => setPlace(state.place.cx, state.place.cy, A.place.smaller(state.place.r, view.step)),
+    edge: (m) => setPlace(state.place.cx, state.place.cy, A.place.snapRadius(m, view.step, bounds())),
+    widen: () => setPlace(state.place.cx, state.place.cy, A.place.DEFAULT.r),
+    // 손님 첫 화면의 찾기: 적는 대로 목록과 지도를 다시 그린다
+    search(word) {
+      const w = typeof word === 'string' ? word.slice(0, 80) : '';
+      if (!canPlace() || w === view.word) return;
+      view.word = w;
+      render();
+    },
+    range(r, step) { view.step = step; setPlace(state.place.cx, state.place.cy, r); save(); },
+    move() { if (view.ask) move(view.ask); },
+    keep() { view.ask = null; render(); },
+    zoom(k) { if (ctl) ctl.zoom(k); },
+    recenter() { view.strayed = false; if (ctl) ctl.recenter(); },
+    // 보고서의 끝에서 고른 다음 밤
+    next(id) {
+      if (guestRoom || !state.result) return;
+      if (id === 'rest') { restart(); return; }
+      const s = A.decide.next(state, id);
+      evening = nextEvening();
+      wishes = {};
+      commit(s, { push: true });
+    },
+    // 여럿이 같이: 같은 골목에 휴대폰이 들어올 큰 QR을 보인다
+    together() {
+      if (!canPlace()) return;
+      view.together = true;
+      view.why = '';
+      view.ask = null;
+      try { window.history.pushState(hist(), ''); } catch (e) { /* 그대로 둔다 */ }
+      save();
+      render({ focus: true });
+    },
+    // 이번에는 사장님: 16시 조건부터. 손님으로 한 예약이 있으면 새 저녁을 열고 남기지 않는다
+    owner() {
+      if (guestRoom) return;
+      const at = state.place;
+      if (state.phase !== 'pledge' || held()) {
+        restart();
+        setPlace(at.cx, at.cy, at.r);
+      }
+      commit(A.alley.setPhase(A.alley.setRole(state, 'shop'), 'condition'), { push: true });
+    },
+    // 내 예약만 다른 가게로 옮긴 밤을 보고 돌아온다
+    other() {
+      if (guestRoom || state.phase !== 'result' || view.other) return;
+      skip();
+      view.other = A.alley.elsewhere(state, view.visitor);
+      render({ focus: true });
+    },
+    // 사장님의 꺼진 밤: 내 가게에 손님 한 명이 더 예약한 밤을 보고, 거기서 다음 날 보고서로 간다
+    more() {
+      if (guestRoom || state.phase !== 'result' || view.other || !view.owner) return;
+      const o = A.alley.oneMore(state);
+      if (!o) return;
+      skip();
+      view.other = o;
+      render({ focus: true });
+    },
+    moreReport() {
+      if (guestRoom || !view.other || !view.other.more) return;
+      commit(A.alley.setPhase(view.other.state, 'report'), { push: true });
+    },
+    back,
+    // 판정 없이 성수의 실제 밤만 본다
+    nights() {
+      if (!canPlace()) return;
+      commit(A.alley.setPhase(A.alley.setPhase(state, 'intro'), 'report'), { push: true });
+      A.ui.scrollToReal();
+    },
     role(r) {
       if (guestRoom) return;
       const s = A.alley.setRole(state, r);
       commit(s, { push: s.phase !== state.phase });
     },
     phase: (p) => go(p),
+    // 시간표에서 결과나 보고서로 바로 가면, 한 명이 모자란 가게에 예약한 밤을 예시로 보인다. 빈 밤을 보이지 않는다
+    stop(p) {
+      const d = canPlace() && !held() && (p === 'result' || p === 'report') ? A.guest.pick(state, view) : null;
+      if (d && d.helps > 0) { pledgeTo(d.id); view.sample = d.label; }
+      go(p);
+    },
     restart,
     setMy: (patch) => commit(A.alley.setMy(state, patch)),
     setCondition: (patch) => commit(A.alley.setCondition(state, patch)),
     useSuggestion: () => commit(A.alley.useSuggestion(state)),
-    // 조건을 건 가게(A)의 업종을 손님 목록의 첫 묶음으로 보여 준다
     submit() {
       if (!A.alley.canAdvance(state)) return;
-      const s = A.alley.setWant(A.alley.setRole(A.alley.setPhase(state, 'pledge'), 'guest'), state.my.trade);
-      commit(s, { push: true });
+      commit(A.alley.setPhase(state, 'pledge'), { push: true });
     },
-    setSpot: (v) => commit(A.alley.setSpot(state, v)),
-    setWant: (v) => commit(A.alley.setWant(state, v)),
     pledge: (id) => pledgeTo(id),
     cancel: () => pledgeTo(null),
-    crowd: (id, n) => { if (!guestRoom && !view.live) commit(A.alley.addCrowd(state, id, n)); },
+    crowd: (id, n) => { if (!guestRoom) commit(A.alley.addCrowd(state, id, n)); },
     judge: () => go('result'),
     skip,
     report: () => go('report'),
     retry: () => go('pledge'),
-    payments: (n) => commit(A.alley.setPayments(state, n)),
-    again: restart,
-    sources: () => A.ui.openSources(),
-    introMode(m) {
-      introTouched = true;
-      window.clearTimeout(introTimer);
-      if (view.introMode === m) return;
-      view.introMode = m;
+    // 결과를 본 뒤: 나섰어요, 왔어요 (화면에서 해 보는 예시)
+    visit: (step) => { if (!guestRoom) commit(A.alley.setVisit(state, view.visitor, step)); },
+    // 가게에 온 뒤의 후기 한 번 (FACTS_RULES A12). 상태(state)가 아니라 이 화면의 보기에만 남아 어떤 수도 바꾸지 않는다
+    review(a) {
+      if (guestRoom || view.reviewed || !A.guest || !A.guest.canReview || !A.guest.canReview(state, view)) return;
+      if (!A.copy.review.answers.some((x) => x.id === a)) return;
+      view.review = { ev: evening, id: state.visit.id, a };
       render();
+      // 새로 고침해도 같은 저녁에는 다시 묻지 않게 이 탭의 저장(sessionStorage)에도 남긴다
+      save();
     },
+    // 꺼진 밤 다음: 내 예약을 다른 가게로 옮겨 다시 본다
+    swap(id) {
+      if (guestRoom || state.phase !== 'result') return;
+      // 꺼진 밤의 기록 자리를 새 예약으로 바꿔, 뒤로 가면 예약 화면이 나오게 한다
+      commit(A.alley.setPhase(state, 'pledge'), { quiet: true });
+      pledgeTo(id);
+      go('result');
+    },
+    // 꺼진 밤 다음: 가게가 더 들어오는 범위로 새 저녁을 연다
+    wider() {
+      const at = guestRoom ? null : A.place.wider(state.place, bounds());
+      if (!at) return;
+      evening = nextEvening();
+      wishes = {};
+      // 내가 예약한 가게는 넓힌 범위에도 있다. 예약을 그대로 가져간다
+      const mine = state.pledges[view.visitor];
+      let s = A.alley.setRole(A.alley.create(at), 'guest');
+      if (mine && A.alley.shopOf(s, mine)) s = A.alley.pledge(s, view.visitor, mine);
+      view.sample = '';
+      commit(s, { push: true });
+    },
+    payments: (n) => commit(A.alley.setPayments(state, n)),
+    // 휴대폰이 들어와 있으면 같은 큰 QR 화면에서 새 저녁을 연다
+    again: () => restart(!!(host && view.together && view.room.people > 0)),
+    sources: () => A.ui.openSources(),
     closeCard,
     alone: () => leaveRoom()
   };
@@ -724,17 +773,17 @@
   function start() {
     const root = document.getElementById('app');
     if (!root) return;
-    if (!A.alley || !A.ui || !A.copy || !A.suggest || typeof globalThis.lightAlley !== 'function') {
+    if (!A.alley || !A.ui || !A.copy || !A.suggest || !A.place || !A.guest || typeof globalThis.lightAlley !== 'function') {
       // 로드 실패를 실제 미점등으로 표시하면 가게의 판단 근거가 바뀐다.
       const box = document.createElement('main');
       box.className = 'screen';
       box.setAttribute('role', 'alert');
       const title = document.createElement('h1');
       title.className = 'title';
-      title.textContent = '판정 도구를 불러오지 못했어요';
+      title.textContent = '화면을 불러오지 못했어요';
       const help = document.createElement('p');
       help.className = 'sub';
-      help.textContent = '연결 상태를 확인해 주세요. 아직 판정하지 않았어요.';
+      help.textContent = '연결 상태를 확인해 주세요. 결과는 아직 내지 않았어요.';
       const retry = document.createElement('button');
       retry.type = 'button';
       retry.className = 'btn btn-main';
@@ -751,6 +800,9 @@
     if (mq && mq.addEventListener) mq.addEventListener('change', () => { reduced = mq.matches; });
 
     const saved = load();
+    view.owner = saved.owner === true;
+    view.together = saved.together === true;
+    if (Number.isInteger(saved.step) && saved.step >= A.place.R_MIN && saved.step % A.place.SNAP === 0) view.step = saved.step;
     view.visitor = A.alley.isVisitor(saved.visitor) ? saved.visitor : newVisitor();
     roomCode = typeof saved.room === 'string' ? saved.room : null;
     let parsed = null;
@@ -759,30 +811,33 @@
     }
 
     const ui = A.ui.init(root, act);
-    ctl = mountScene(ui.sceneHost);
-    // 화면 크기나 알약 크기가 바뀌면 그림 위의 빈 띠도 다시 맞춘다
-    if (typeof ResizeObserver === 'function' && ui.stage && ui.overlay) {
-      const ro = new ResizeObserver(() => { if (state && !play) syncInset(); });
-      ro.observe(ui.stage);
-      ro.observe(ui.overlay);
+    if (A.present && A.present.on(window.location.search)) {
+      A.present.mount({ act, judged: () => !!state.result, openQr() { bigQr = true; render(); }, closeQr() { bigQr = false; } });
     }
-    if (parsed && parsed.code) joinRoom(parsed, saved.check);
+    ctl = mountMap(ui.sceneHost);
+    // 화면, 알약, 아래 판의 크기가 바뀌면 지도를 가려지지 않은 자리에 다시 맞춘다
+    if (typeof ResizeObserver === 'function') {
+      let raf = 0;
+      const ro = new ResizeObserver(() => {
+        window.cancelAnimationFrame(raf);
+        raf = window.requestAnimationFrame(() => { if (state) syncMap(); });
+      });
+      [ui.stage, ui.overlay, ui.panel].forEach((el) => { if (el) ro.observe(el); });
+    }
+    if (parsed && parsed.code) joinRoom(parsed);
     else {
-      state = revive(saved.state) || A.alley.create();
-      if (saved.live && state.phase === 'pledge' && state.role === 'shop') view.live = liveView(state);
-      if (state.result && state.result.open.includes(state.pledges[view.visitor]) &&
-          ['departed', 'arrived'].includes(saved.visit)) view.visit = saved.visit;
+      state = revive(saved.state) || newNight();
       evening = Number.isSafeInteger(saved.ev) && saved.ev > 0 ? saved.ev : nextEvening();
       wishes = readWishes(saved.wishes);
+      // 같은 저녁의 후기 답만 되살린다. 저녁 번호와 가게가 맞지 않으면 render()가 무시한다
+      view.review = readReview(saved.review);
     }
 
-    if (state.phase === 'intro') startIntroAuto();
     enter(null, state.phase, true);
     if (!guestRoom) {
       try { window.history.replaceState(hist(), ''); } catch (e) { /* 그대로 둔다 */ }
     }
     window.addEventListener('popstate', onPop);
-    if (presenting && !guestRoom) document.addEventListener('keydown', present);
     // 저장된 방이 있으면 어느 단계에서든 바로 다시 연다
     if (!guestRoom && roomCode) ensureHost();
     window.addEventListener('pagehide', () => { if (host) closeHost(); });
@@ -792,12 +847,17 @@
     render();
     save();
   }
+  function readReview(raw) {
+    if (!raw || typeof raw !== 'object' || !Number.isSafeInteger(raw.ev) || typeof raw.id !== 'string') return null;
+    if (!A.copy.review.answers.some((x) => x.id === raw.a)) return null;
+    return { ev: raw.ev, id: raw.id, a: raw.a };
+  }
   function readWishes(raw) {
     const out = {};
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
     Object.keys(raw).slice(0, 1000).forEach((v) => {
       const id = raw[v];
-      if (A.alley.isVisitor(v) && (id === null || (typeof id === 'string' && A.alley.DEMO.some((d) => d.id === id)))) out[v] = id;
+      if (A.alley.isVisitor(v) && (id === null || (typeof id === 'string' && !!A.alley.shopOf(state, id)))) out[v] = id;
     });
     return out;
   }
