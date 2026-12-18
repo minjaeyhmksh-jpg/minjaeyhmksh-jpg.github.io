@@ -444,6 +444,7 @@
     wishes = {};
     try { window.history.pushState(hist(), ''); } catch (e) { /* 그대로 둔다 */ }
     render();
+    if (A.ui.resetPanel) A.ui.resetPanel();
     A.ui.focusTitle();
     if (ctl) ctl.recenter();
     save();

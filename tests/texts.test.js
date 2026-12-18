@@ -197,3 +197,11 @@ test('화면 파일과 README에 예전 단추 말과 예전 낱말이 없다', 
     for (const w of ['갈게요', '약속', '확정']) assert.ok(!t.includes(w), f + ': ' + w);
   }
 });
+
+test('손님이 직접 신청한 가게와 나머지 가게의 인원을 구분한다', () => {
+  const g = A.copy.guest;
+  assert.equal(g.guestChosen('카페 A', 4), '카페 A에만 신청했어요. 이웃 4곳도 인원이 모였어요.');
+  assert.equal(g.guestNear('카페 A', 1, 4), '카페 A는 1명 더 필요해요. 이웃 4곳은 인원이 모였어요.');
+  assert.equal(g.guestNear('소품점 L', 3, 6), '소품점 L은 3명 더 필요해요. 이웃 6곳은 인원이 모였어요.');
+  assert.match(A.copy.noshow.firstGuest(10,4), /1\/10.*9명.*이웃 4곳.*20:30/);
+});

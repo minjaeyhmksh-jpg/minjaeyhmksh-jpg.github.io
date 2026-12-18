@@ -518,13 +518,25 @@
     const g = T().guest;
     if (view && view.counts) return { text: g.gathering, on: false };
     const j = L().judge(state);
+    const solo = state.role === 'guest' && view && !inGuestRoom(view) && !view.together;
+    const chosen = solo && state.pledges[view.visitor];
+    if (chosen && j.open.includes(chosen)) {
+      return { text: g.guestChosen(labelOf(state, chosen), j.open.length - 1), on: true };
+    }
+    if (chosen && L().count(state, chosen) === 1) {
+      const shop = L().shopOf(state, chosen);
+      if (shop && shop.m > 1) return { text: T().noshow.firstGuest(shop.m, shop.k), on: false };
+    }
     if (j.lit) return { text: (inGuestRoom(view) ? g.meterOnRoom : g.meterOn)(j.open.length), on: true };
     const near = L().closest(state);
+    if (solo && !chosen && near && near.total > 0 && near.adds.length === 1 && near.ids.includes(near.adds[0].id)) {
+      return { text: g.guestNear(labelOf(state, near.adds[0].id), near.total, near.open - 1), on: false };
+    }
     if (near && near.total > 0 && state.role === 'shop' && !inGuestRoom(view) && near.ids.indexOf(mineOf(state).id) < 0) return { text: g.meterOthers, on: false };
     if (near && near.total > 0) return { text: g.meterOff(near.total, near.open, near.adds.length === 1 ? labelOf(state, near.adds[0].id) : ''), on: false };
     return { text: g.meterFar, on: false };
   }
-  const meterVariants = () => [T().guest.meterOff(88, 8, '디저트 B'), T().guest.meterFar, T().guest.meterOn(8), T().guest.gathering];
+  const meterVariants = () => [T().guest.meterOff(88, 8, '디저트 B'), T().guest.meterFar, T().guest.meterOn(8), T().guest.guestNear('디저트 B', 88, 7), T().guest.guestChosen('디저트 B', 7), T().guest.gathering];
   function meterBarOf(state, view) {
     const m = meterText(state, view);
     return { text: m.text, on: m.on, variants: meterVariants() };
@@ -1890,6 +1902,12 @@
     roomOf, roomWaiting, roomReady, roomNews, roomLineText, meterOf: meterBarOf };
   A.ui = {
     init, update, tick, focusTitle, announce, announceTitle, setClock, scrollToReal, inset,
+    resetPanel() {
+      if (!dom) return;
+      if (dom.sheetMotion) dom.sheetMotion.reset();
+      dom.scroll.scrollTop = 0;
+      if (window.scrollY > 0) window.scrollTo(0, 0);
+    },
     openCard(id, back) { if (dom) { dom.card.open(id, back); } },
     closeCard(restore) { if (dom) dom.card.close(restore); },
     cardId() { return dom ? dom.card.id : null; },

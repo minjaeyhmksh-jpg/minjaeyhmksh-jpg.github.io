@@ -555,7 +555,7 @@
     // 이름표가 설 자리(layout이 정한다). 판과 기둥과 땅 점의 크기는 발표장의 큰 화면에서 1.5배다
     const big = () => W >= 1700 && window.innerHeight >= 880;
     const post = (side) => (side.indexOf('tall') === 0 ? (big() ? 54 : 40) : (big() ? 16 : 12));
-    const TAIL = () => (big() ? 21 : 14);   // 비스듬한 판에서 기둥까지의 거리
+    const TAIL = () => (big() ? 21 : W >= 600 ? 7 : 14);   // 비스듬한 판에서 기둥까지의 거리
     const FOOT = 3;        // 땅 점의 반지름
     let sorted = '';
     let dotted = '';

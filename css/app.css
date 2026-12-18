@@ -1229,3 +1229,10 @@ button.sheet-grip {
 @media (min-width: 900px), (min-width: 600px) and (max-height: 520px), (max-width: 599.98px) and (max-height: 419.98px) {
   button.sheet-grip { display: none; }
 }
+
+@media (max-width: 599.98px) and (min-height: 420px) {
+  .app[data-phase="result"]:not([data-room]) .panel-scroll[data-more] { --fade: 20px; }
+}
+@media (max-width: 599.98px) and (min-height: 420px) and (max-height: 740px) {
+  .app[data-phase="result"]:not([data-room]) { --sheet-max: 62; }
+}

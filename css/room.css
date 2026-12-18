@@ -223,3 +223,22 @@
   .poster-free { margin-top: auto; font-size: 10pt; }
   .poster-note { margin-top: 1mm; font-size: 9pt; color: var(--ink-2); }
 }
+
+/* 작은 판에서도 QR 전체와 두 숫자를 나란히 보여 준다. */
+.screen-together .room-live {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s-4);
+}
+.screen-together .room-qr { width: min(100%, 240px); justify-self: center; }
+.screen-together .room-stats { gap: var(--s-3); }
+.screen-together .room-side { gap: var(--s-3); }
+@media (max-width: 899.98px) {
+  .app[data-phase="pledge"]:not([data-room]):has(.screen-together .room-live:not([hidden])) { --sheet-max: 68; }
+  .screen-together .room-live { margin-top: var(--s-3); gap: var(--s-3); }
+  .screen-together .room-qr { width: min(100%, 240px, calc(27 * var(--dvh))); }
+  .screen-together .room-how { font-size: var(--fs-14); }
+  .screen-together .room-num { font-size: var(--fs-20); }
+  .screen-together .room-unit { font-size: var(--fs-16); }
+  .screen-together .room-big { min-height: 44px; font-size: var(--fs-14); padding-inline: var(--s-3); }
+}
